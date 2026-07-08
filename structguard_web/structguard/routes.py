@@ -49,6 +49,16 @@ def receive():
     finally: connection.close()
 
 
+@bp.get("/api/iotda/receive")
+def receive_health():
+    return jsonify(
+        ok=True,
+        endpoint="/api/iotda/receive",
+        expected_method="POST",
+        message="IoTDA receive endpoint is available. Use POST with JSON payload to push data.",
+    )
+
+
 @bp.get("/api/latest")
 def latest():
     connection = db()

@@ -111,3 +111,13 @@ def test_huawei_connectivity_template_with_empty_properties_is_accepted(client):
     assert record["strain"] is None
     assert record["recorded_at"] != "string"
     assert client.get("/").status_code == 200
+
+
+def test_iotda_receive_get_returns_endpoint_health(client):
+    response = client.get("/api/iotda/receive")
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["ok"] is True
+    assert data["endpoint"] == "/api/iotda/receive"
+    assert data["expected_method"] == "POST"
