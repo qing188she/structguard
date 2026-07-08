@@ -67,3 +67,13 @@ def test_dashboard_api_aggregates_live_database(client):
     assert data["latest"][0]["point_id"] == "P-LIVE"
     assert isinstance(data["alarms"], list)
     assert data["history"][0]["value"] == 121.5
+
+
+def test_dashboard_renders_when_latest_record_has_no_strain(client):
+    client.post("/api/iotda/receive", json={"properties": {
+        "point_id": "P-NOSTRAIN", "cat1_state": 1,
+    }})
+
+    response = client.get("/")
+
+    assert response.status_code == 200

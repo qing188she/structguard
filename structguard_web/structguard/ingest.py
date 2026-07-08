@@ -8,6 +8,9 @@ from .alarms import evaluate_alarms
 
 FLOAT_FIELDS = {"strain", "displacement", "temperature", "vibration_peak"}
 INT_FIELDS = {"risk_level", "ack_ms", "cache_len", "cat1_state"}
+FIELD_ALIASES = {
+    "strain": ("test_value",),
+}
 
 
 def _number(value, caster):
@@ -66,7 +69,12 @@ def normalize_iotda(payload: dict) -> dict:
         source.get("point_id") or source.get("device_id") or fallback_point_id or "UNKNOWN"
     )}
     for field in FLOAT_FIELDS:
-        record[field] = _number(source.get(field), float)
+        value = source.get(field)
+        for alias in FIELD_ALIASES.get(field, ()):
+            if value not in (None, ""):
+                break
+            value = source.get(alias)
+        record[field] = _number(value, float)
     for field in INT_FIELDS:
         record[field] = _number(source.get(field), int)
     record["recorded_at"] = str(

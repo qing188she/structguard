@@ -104,6 +104,22 @@ def test_huawei_notification_envelope_maps_metadata_and_time():
     assert normalized["service_id"] == "bridge_monitor"
 
 
+def test_huawei_test_value_falls_back_to_strain():
+    parsed = parse_iotda({
+        "resource": "device.property",
+        "event": "report",
+        "notify_data": {
+            "header": {"device_id": "SG-GW-001"},
+            "body": {"services": [{
+                "service_id": "StructMonitor",
+                "properties": {"point_id": "P-01", "test_value": 56.78},
+            }]},
+        },
+    })
+
+    assert parsed["strain"] == 56.78
+
+
 def test_request_id_is_idempotent(tmp_path):
     db_path = tmp_path / "dedupe.db"
     init_database(db_path)
