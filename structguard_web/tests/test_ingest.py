@@ -1,0 +1,124 @@
+import json
+import sqlite3
+
+import pytest
+
+from structguard.alarms import evaluate_alarms
+from structguard.database import init_database
+from structguard.ingest import ingest_payload, normalize_iotda, parse_iotda
+
+
+BASE = {
+    "point_id": "P-01",
+    "strain": 126.4,
+    "displacement": 3.2,
+    "temperature": 24.8,
+    "vibration_peak": 0.91,
+    "risk_level": 2,
+    "ack_ms": 1250,
+    "cache_len": 3,
+    "cat1_state": 0,
+}
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"services": [{"properties": BASE}]},
+        {"properties": BASE},
+        BASE,
+    ],
+)
+def test_parse_supported_iotda_shapes(payload):
+    parsed = parse_iotda(payload)
+    assert parsed["point_id"] == "P-01"
+    assert parsed["strain"] == 126.4
+    assert parsed["risk_level"] == 2
+
+
+def test_services_merge_in_order():
+    parsed = parse_iotda({"services": [
+        {"properties": {"point_id": "P-01", "strain": 1}},
+        {"properties": {"strain": 2}},
+    ]})
+    assert parsed["strain"] == 2.0
+
+
+def test_all_alarm_rules_can_fire_together():
+    alarms = evaluate_alarms(BASE)
+    assert {item["alarm_type"] for item in alarms} == {
+        "structure_risk", "vibration", "latency", "cache", "offline"
+    }
+
+
+def test_ingest_saves_raw_json_and_updates_device(tmp_path):
+    db_path = tmp_path / "test.db"
+    init_database(db_path)
+    connection = sqlite3.connect(db_path)
+    connection.row_factory = sqlite3.Row
+    result = ingest_payload(connection, {"properties": BASE})
+
+    row = connection.execute("SELECT * FROM monitor_data").fetchone()
+    device = connection.execute("SELECT * FROM device_status").fetchone()
+    count = connection.execute("SELECT COUNT(*) FROM alarm_event").fetchone()[0]
+
+    assert result["record"]["id"] == row["id"]
+    assert json.loads(row["raw_json"])["properties"]["point_id"] == "P-01"
+    assert device["point_id"] == "P-01"
+    assert device["cat1_state"] == 0
+    assert count == 5
+
+
+def test_missing_fields_are_nullable(tmp_path):
+    db_path = tmp_path / "test.db"
+    init_database(db_path)
+    connection = sqlite3.connect(db_path)
+    connection.row_factory = sqlite3.Row
+    ingest_payload(connection, {"properties": {"point_id": "P-02"}})
+    row = connection.execute("SELECT * FROM monitor_data").fetchone()
+    assert row["strain"] is None
+    assert connection.execute("SELECT COUNT(*) FROM alarm_event").fetchone()[0] == 0
+
+
+def test_huawei_notification_envelope_maps_metadata_and_time():
+    payload = {
+        "resource": "device.property",
+        "event": "report",
+        "event_time": "20260707T010203Z",
+        "event_time_ms": "2026-07-07T01:02:03.456Z",
+        "request_id": "cloud-message-001",
+        "notify_data": {
+            "header": {"device_id": "CLOUD-DEVICE-01"},
+            "body": {"services": [{
+                "service_id": "bridge_monitor",
+                "properties": {"strain": 135.2, "cat1_state": 1},
+                "event_time": "2026-07-07T01:02:02.000Z",
+            }]},
+        },
+    }
+    normalized = normalize_iotda(payload)
+    assert normalized["record"]["point_id"] == "CLOUD-DEVICE-01"
+    assert normalized["record"]["strain"] == 135.2
+    assert normalized["record"]["recorded_at"] == "2026-07-07T01:02:02.000Z"
+    assert normalized["request_id"] == "cloud-message-001"
+    assert normalized["service_id"] == "bridge_monitor"
+
+
+def test_request_id_is_idempotent(tmp_path):
+    db_path = tmp_path / "dedupe.db"
+    init_database(db_path)
+    connection = sqlite3.connect(db_path)
+    connection.row_factory = sqlite3.Row
+    payload = {
+        "request_id": "same-message",
+        "properties": {"point_id": "P-01", "risk_level": 1},
+    }
+    first = ingest_payload(connection, payload, source="iotda")
+    second = ingest_payload(connection, payload, source="iotda")
+    assert first["duplicate"] is False
+    assert second["duplicate"] is True
+    assert first["record"]["id"] == second["record"]["id"]
+    assert connection.execute("SELECT COUNT(*) FROM monitor_data").fetchone()[0] == 1
+    assert connection.execute("SELECT COUNT(*) FROM alarm_event").fetchone()[0] == 1
+    row = connection.execute("SELECT source, request_id FROM monitor_data").fetchone()
+    assert tuple(row) == ("iotda", "same-message")

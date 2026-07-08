@@ -1,0 +1,32 @@
+# Local agent and IDE state
+.agents/
+.codex/
+.idea/
+**/.idea/
+
+# Python environments and caches
+.venv/
+**/.venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+**/.pytest_cache/
+**/.pytest-*/
+
+# Runtime database sidecars and backups
+*.db-wal
+*.db-shm
+structguard_web/backups/
+
+# Local downloaded tooling
+.tools/
+
+# Environment secrets
+.env
+*.env
+!.env.example
+
+# OS files
+Thumbs.db
+.DS_Store
