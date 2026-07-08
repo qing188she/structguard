@@ -77,3 +77,37 @@ def test_dashboard_renders_when_latest_record_has_no_strain(client):
     response = client.get("/")
 
     assert response.status_code == 200
+
+
+def test_huawei_connectivity_template_with_empty_properties_is_accepted(client):
+    payload = {
+        "resource": "device.property",
+        "event": "report",
+        "event_time": "string",
+        "notify_data": {
+            "header": {
+                "app_id": "d4922d8a-6c8e-4396-852c-164aefa6638f",
+                "device_id": "d4922d8a-6c8e-4396-852c-164aefa6638f",
+                "node_id": "ABC123456789",
+                "product_id": "ABC123456789",
+                "gateway_id": "d4922d8a-6c8e-4396-852c-164aefa6638f",
+                "tags": [{"tag_key": "testTagName", "tag_value": "testTagValue"}],
+            },
+            "body": {
+                "services": [{
+                    "service_id": "string",
+                    "properties": {},
+                    "event_time": "string",
+                }],
+            },
+        },
+    }
+
+    response = client.post("/api/iotda/receive", json=payload)
+
+    assert response.status_code == 200
+    record = response.get_json()["record"]
+    assert record["point_id"] == "d4922d8a-6c8e-4396-852c-164aefa6638f"
+    assert record["strain"] is None
+    assert record["recorded_at"] != "string"
+    assert client.get("/").status_code == 200

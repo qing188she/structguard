@@ -22,6 +22,18 @@ def _number(value, caster):
         return None
 
 
+def _timestamp(*values):
+    for value in values:
+        if not value or value == "string":
+            continue
+        try:
+            datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        return str(value)
+    return datetime.now(timezone.utc).isoformat()
+
+
 def parse_iotda(payload: dict) -> dict:
     return normalize_iotda(payload)["record"]
 
@@ -58,8 +70,6 @@ def normalize_iotda(payload: dict) -> dict:
                 source.update(service["properties"])
                 service_id = service.get("service_id") or service_id
                 service_time = service.get("event_time") or service_time
-        if is_notification and not source:
-            raise ValueError("IoTDA notification contains no properties")
     elif isinstance(payload.get("properties"), dict):
         source.update(payload["properties"])
     else:
@@ -77,9 +87,8 @@ def normalize_iotda(payload: dict) -> dict:
         record[field] = _number(value, float)
     for field in INT_FIELDS:
         record[field] = _number(source.get(field), int)
-    record["recorded_at"] = str(
-        source.get("recorded_at") or source.get("event_time") or service_time
-        or notification_time or datetime.now(timezone.utc).isoformat()
+    record["recorded_at"] = _timestamp(
+        source.get("recorded_at"), source.get("event_time"), service_time, notification_time
     )
     return {"record": record, "request_id": request_id, "service_id": service_id}
 
