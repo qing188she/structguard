@@ -1,6 +1,7 @@
 # Local agent and IDE state
 .agents/
 .codex/
+.worktrees/
 .idea/
 **/.idea/
 
