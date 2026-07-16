@@ -49,6 +49,7 @@ def test_warm_paper_theme_replaces_dark_glass_tokens():
     assert "--bg:#f3f0e8" in css
     assert "--surface:#fcfbf7" in css
     assert "--accent:#d95d39" in css
+    assert ".debug-grid pre{overflow:auto;background:var(--surface-3);color:var(--text);white-space:pre-wrap}" in css
     assert "backdrop-filter" not in css
     assert "#07111f" not in css
     assert "radial-gradient" not in css
