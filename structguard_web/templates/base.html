@@ -1,1 +1,46 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{% block title %}StructGuard{% endblock %}</title><link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='css/refinements.css') }}"><script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js" defer></script><script src="https://unpkg.com/lucide@latest" defer></script><script src="{{ url_for('static', filename='js/main.js') }}" defer></script>{% block head %}{% endblock %}</head><body data-page="{{ page }}"><aside class="sidebar"><a class="brand" href="/"><span class="brand-mark">SG</span><span>StructGuard<small>结构监测云平台</small></span></a><nav aria-label="主导航">{% for href,label,icon,key in [('/','运行总览','layout-dashboard','dashboard'),('/realtime','实时监测','activity','realtime'),('/history','历史趋势','chart-no-axes-combined','history'),('/alarms','报警中心','triangle-alert','alarms'),('/report','巡检报告','clipboard-check','report'),('/debug','IoTDA 调试','terminal','debug')] %}<a href="{{ href }}" class="{{ 'active' if page==key }}"><i data-lucide="{{ icon }}"></i>{{ label }}</a>{% endfor %}</nav><div class="sidebar-foot"><span class="status-dot"></span>云端服务正常</div></aside><main><header class="topbar"><button class="menu" aria-label="切换导航" data-menu><i data-lucide="menu"></i></button><div><h1>{% block heading %}{% endblock %}</h1></div><div class="system-time" data-clock></div></header><div class="content">{% block content %}{% endblock %}</div></main>{% block scripts %}{% endblock %}</body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#F3F0E8">
+  <title>{% block title %}StructGuard{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js" defer></script>
+  <script src="https://unpkg.com/lucide@latest" defer></script>
+  <script src="{{ url_for('static', filename='js/main.js') }}" defer></script>
+  {% block head %}{% endblock %}
+</head>
+<body data-page="{{ page }}">
+  <aside class="sidebar">
+    <a class="brand" href="/">
+      <span class="brand-mark">SG</span>
+      <span>StructGuard<small>结构监测云平台</small></span>
+    </a>
+    <nav aria-label="主导航">
+      {% for href,label,icon,key in [
+        ('/','运行总览','layout-dashboard','dashboard'),
+        ('/realtime','实时监测','activity','realtime'),
+        ('/history','历史趋势','chart-no-axes-combined','history'),
+        ('/alarms','报警中心','triangle-alert','alarms'),
+        ('/report','巡检报告','clipboard-check','report'),
+        ('/debug','IoTDA 调试','terminal','debug')
+      ] %}
+        <a href="{{ href }}" class="{{ 'active' if page==key }}">
+          <i data-lucide="{{ icon }}"></i>{{ label }}
+        </a>
+      {% endfor %}
+    </nav>
+    <div class="sidebar-foot"><span class="status-dot"></span>云端服务正常</div>
+  </aside>
+  <main>
+    <header class="topbar">
+      <button class="menu" aria-label="切换导航" data-menu><i data-lucide="menu"></i></button>
+      <h1>{% block heading %}{% endblock %}</h1>
+      <div class="system-time" data-clock></div>
+    </header>
+    <div class="content">{% block content %}{% endblock %}</div>
+  </main>
+  {% block scripts %}{% endblock %}
+</body>
+</html>
