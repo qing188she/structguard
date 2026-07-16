@@ -66,3 +66,12 @@ def test_chart_theme_uses_warm_paper_palette():
     assert "#fcfbf7" in charts
     assert "#36c5d8" not in charts
     assert "#0c1a2b" not in charts
+
+
+def test_theme_keeps_responsive_motion_and_print_guards():
+    css = (STATIC_CSS / "style.css").read_text(encoding="utf-8").lower()
+    assert "@media(max-width:760px)" in css
+    assert "@media(prefers-reduced-motion:reduce)" in css
+    assert "@media print" in css
+    assert ".sidebar.open" in css
+    assert "overflow:auto" in css
