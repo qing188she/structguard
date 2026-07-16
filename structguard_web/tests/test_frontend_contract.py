@@ -2,6 +2,8 @@ from pathlib import Path
 
 
 STATIC_JS = Path(__file__).parents[1] / "static" / "js"
+STATIC_CSS = Path(__file__).parents[1] / "static" / "css"
+TEMPLATES = Path(__file__).parents[1] / "templates"
 
 
 def test_all_live_pages_use_five_second_guarded_polling():
@@ -40,3 +42,27 @@ def test_dashboard_refresh_updates_all_values_and_formats_local_time():
     assert "data-dashboard-updated" in charts
     assert "recorded_at.slice" not in charts
     assert "occurred_at.slice" not in charts
+
+
+def test_warm_paper_theme_replaces_dark_glass_tokens():
+    css = (STATIC_CSS / "style.css").read_text(encoding="utf-8").lower()
+    assert "--bg:#f3f0e8" in css
+    assert "--surface:#fcfbf7" in css
+    assert "--accent:#d95d39" in css
+    assert "backdrop-filter" not in css
+    assert "#07111f" not in css
+    assert "radial-gradient" not in css
+
+
+def test_base_uses_single_stylesheet():
+    template = (TEMPLATES / "base.html").read_text(encoding="utf-8")
+    assert "css/style.css" in template
+    assert "css/refinements.css" not in template
+
+
+def test_chart_theme_uses_warm_paper_palette():
+    charts = (STATIC_JS / "charts.js").read_text(encoding="utf-8").lower()
+    assert "#d95d39" in charts
+    assert "#fcfbf7" in charts
+    assert "#36c5d8" not in charts
+    assert "#0c1a2b" not in charts
