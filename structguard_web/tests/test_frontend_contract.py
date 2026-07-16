@@ -61,6 +61,17 @@ def test_base_uses_single_stylesheet():
     assert "css/refinements.css" not in template
 
 
+def test_sidebar_brand_uses_prominent_balanced_dimensions():
+    css = (STATIC_CSS / "style.css").read_text(encoding="utf-8").lower()
+    assert "width:248px;flex-direction:column" in css
+    assert "main{min-width:0;margin-left:248px}" in css
+    assert ".brand{display:flex;align-items:center;gap:14px" in css
+    assert "color:var(--text);font-size:22px;font-weight:750" in css
+    assert ".brand small{display:block;color:var(--muted);font-size:12px" in css
+    assert ".brand-mark{display:grid;width:48px;height:48px" in css
+    assert "main{margin-left:0}" in css
+
+
 def test_chart_theme_uses_warm_paper_palette():
     charts = (STATIC_JS / "charts.js").read_text(encoding="utf-8").lower()
     assert "#d95d39" in charts
