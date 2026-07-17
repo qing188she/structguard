@@ -154,3 +154,26 @@ def test_request_id_is_idempotent(tmp_path):
     assert connection.execute("SELECT COUNT(*) FROM alarm_event").fetchone()[0] == 1
     row = connection.execute("SELECT source, request_id FROM monitor_data").fetchone()
     assert tuple(row) == ("iotda", "same-message")
+
+
+def test_late_sample_does_not_roll_back_device_status(tmp_path):
+    db_path = tmp_path / "late.db"
+    init_database(db_path)
+    connection = sqlite3.connect(db_path)
+    connection.row_factory = sqlite3.Row
+    ingest_payload(connection, {"properties": {
+        "point_id": "LATE-01", "recorded_at": "2026-07-17T08:00:00Z",
+        "cat1_state": 1, "ack_ms": 100,
+    }})
+    ingest_payload(connection, {"properties": {
+        "point_id": "LATE-01", "recorded_at": "2026-07-17T07:00:00Z",
+        "cat1_state": 0, "ack_ms": 900,
+    }})
+
+    device = connection.execute(
+        "SELECT * FROM device_status WHERE point_id='LATE-01'"
+    ).fetchone()
+
+    assert (device["cat1_state"], device["ack_ms"], device["last_seen"]) == (
+        1, 100, "2026-07-17T08:00:00+00:00",
+    )

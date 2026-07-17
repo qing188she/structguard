@@ -121,7 +121,9 @@ def ingest_payload(connection, payload: dict, source="adapter") -> dict:
             """INSERT INTO device_status(point_id, cat1_state, ack_ms, cache_len, last_seen)
             VALUES (?, ?, ?, ?, ?)
             ON CONFLICT(point_id) DO UPDATE SET cat1_state=excluded.cat1_state,
-            ack_ms=excluded.ack_ms, cache_len=excluded.cache_len, last_seen=excluded.last_seen""",
+            ack_ms=excluded.ack_ms, cache_len=excluded.cache_len, last_seen=excluded.last_seen
+            WHERE julianday(device_status.last_seen) IS NULL
+               OR julianday(excluded.last_seen) >= julianday(device_status.last_seen)""",
             (record["point_id"], record["cat1_state"], record["ack_ms"],
              record["cache_len"], record["recorded_at"]),
         )

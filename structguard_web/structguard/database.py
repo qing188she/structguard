@@ -141,9 +141,15 @@ def _rows(cursor):
 
 def latest_records(connection):
     return _rows(connection.execute("""
-        SELECT m.* FROM monitor_data m JOIN (
-          SELECT point_id, MAX(id) AS id FROM monitor_data GROUP BY point_id
-        ) latest ON latest.id = m.id ORDER BY m.point_id
+        SELECT m.* FROM monitor_data m
+        WHERE m.id = (
+          SELECT candidate.id FROM monitor_data candidate
+          WHERE candidate.point_id = m.point_id
+          ORDER BY julianday(candidate.recorded_at) IS NULL,
+                   julianday(candidate.recorded_at) DESC, candidate.id DESC
+          LIMIT 1
+        )
+        ORDER BY m.point_id
     """))
 
 
@@ -153,12 +159,13 @@ def history_records(connection, field, range_name, point_id=None):
     if range_name not in RANGE_HOURS:
         raise ValueError("invalid history range")
     cutoff = (datetime.now(timezone.utc) - timedelta(hours=RANGE_HOURS[range_name])).isoformat()
-    sql = f"SELECT id, point_id, recorded_at, {field} AS value FROM monitor_data WHERE recorded_at >= ?"
+    sql = f"""SELECT id, point_id, recorded_at, {field} AS value
+        FROM monitor_data WHERE julianday(recorded_at) >= julianday(?)"""
     params = [cutoff]
     if point_id:
         sql += " AND point_id = ?"
         params.append(point_id)
-    sql += " ORDER BY recorded_at"
+    sql += " ORDER BY julianday(recorded_at), id"
     return _rows(connection.execute(sql, params))
 
 

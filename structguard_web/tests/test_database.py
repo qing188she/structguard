@@ -74,6 +74,38 @@ def test_queries_and_report_are_database_backed(tmp_path):
     assert report["open_alarms"] == 2
 
 
+def test_latest_records_uses_sampling_time_not_arrival_id(tmp_path):
+    connection = database(tmp_path)
+    ingest_payload(connection, {"properties": {
+        "point_id": "ORDER-01", "recorded_at": "2026-07-17T08:00:00Z",
+        "strain": 200,
+    }})
+    ingest_payload(connection, {"properties": {
+        "point_id": "ORDER-01", "recorded_at": "2026-07-17T07:00:00Z",
+        "strain": 100,
+    }})
+
+    assert latest_records(connection)[0]["strain"] == 200
+
+
+def test_history_orders_timezone_offsets_by_actual_instant(tmp_path):
+    connection = database(tmp_path)
+    now = datetime.now(timezone.utc)
+    older = (now - timedelta(minutes=30)).astimezone(
+        timezone(timedelta(hours=8))
+    )
+    newer = now - timedelta(minutes=15)
+    with connection:
+        for stamp, strain in ((older.isoformat(), 1), (newer.isoformat(), 2)):
+            connection.execute("""INSERT INTO monitor_data
+                (point_id, recorded_at, strain, raw_json, received_at)
+                VALUES ('TZ-01', ?, ?, '{}', ?)""", (stamp, strain, stamp))
+
+    items = history_records(connection, "strain", "1h", "TZ-01")
+
+    assert [row["value"] for row in items] == [1, 2]
+
+
 def test_history_rejects_invalid_field(tmp_path):
     connection = database(tmp_path)
     try:
