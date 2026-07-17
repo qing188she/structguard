@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 from structguard.database import (
     alarm_summary, backup_database, build_report, connect_database,
     history_records, init_database, latest_records, migrate_database,
+    rebuild_standard_alarm_state,
 )
 from structguard.ingest import ingest_payload
 from structguard.mock_data import seed_database
@@ -195,6 +196,23 @@ def test_schema_supports_metric_configuration_and_quality(tmp_path):
         "level1_upper", "level2_upper", "level3_upper",
         "config_status", "inspection_advice",
     } <= config_columns
+
+
+def test_standard_alarm_rebuild_is_idempotent(tmp_path):
+    connection = database(tmp_path)
+    ingest_payload(connection, {"properties": {
+        "point_id": "REBUILD-1", "strain": 190,
+    }})
+    connection.execute("DELETE FROM alarm_event")
+    connection.execute("DELETE FROM monitor_metric_config")
+    connection.commit()
+
+    assert rebuild_standard_alarm_state(connection) is True
+    snapshot = tuple(connection.execute("""SELECT COUNT(*), SUM(occurrence_count)
+        FROM alarm_event""").fetchone())
+    assert rebuild_standard_alarm_state(connection) is False
+    assert tuple(connection.execute("""SELECT COUNT(*), SUM(occurrence_count)
+        FROM alarm_event""").fetchone()) == snapshot
 
 
 def test_backup_database_copies_existing_rows(tmp_path):

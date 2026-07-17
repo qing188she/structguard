@@ -89,6 +89,10 @@ CREATE TABLE IF NOT EXISTS device_status (
     cache_len INTEGER,
     last_seen TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS schema_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_monitor_time ON monitor_data(recorded_at);
 CREATE INDEX IF NOT EXISTS idx_monitor_point_time ON monitor_data(point_id, recorded_at);
 CREATE INDEX IF NOT EXISTS idx_alarm_time ON alarm_event(occurred_at);
@@ -208,6 +212,28 @@ def backup_database(path, backup_dir=None) -> Path:
         target.close()
         source.close()
     return destination
+
+
+def rebuild_standard_alarm_state(connection):
+    """Seed configs and rebuild active state once from each point's latest sample."""
+    marker = "standard_alarm_rebuild_v1"
+    if connection.execute("SELECT 1 FROM schema_meta WHERE key=?", (marker,)).fetchone():
+        return False
+    latest = latest_records(connection)
+    if not latest:
+        return False
+    from .alarms import process_sample_alarms
+    from .metric_config import ensure_demo_metric_configs
+
+    with connection:
+        for record in latest:
+            ensure_demo_metric_configs(connection, record)
+            process_sample_alarms(connection, record["id"], record)
+        connection.execute(
+            "INSERT INTO schema_meta(key, value) VALUES (?, ?)",
+            (marker, datetime.now(timezone.utc).isoformat()),
+        )
+    return True
 
 
 ALLOWED_HISTORY_FIELDS = {"strain", "displacement", "temperature", "vibration_peak", "risk_level", "ack_ms"}
