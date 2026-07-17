@@ -99,9 +99,25 @@ def test_huawei_notification_envelope_maps_metadata_and_time():
     normalized = normalize_iotda(payload)
     assert normalized["record"]["point_id"] == "CLOUD-DEVICE-01"
     assert normalized["record"]["strain"] == 135.2
-    assert normalized["record"]["recorded_at"] == "2026-07-07T01:02:02.000Z"
+    assert normalized["record"]["recorded_at"] == "2026-07-07T01:02:02+00:00"
     assert normalized["request_id"] == "cloud-message-001"
     assert normalized["service_id"] == "bridge_monitor"
+
+
+def test_compact_huawei_time_is_canonical_utc_iso():
+    parsed = parse_iotda({"properties": {
+        "point_id": "P-01", "recorded_at": "20260709T123426Z",
+    }})
+
+    assert parsed["recorded_at"] == "2026-07-09T12:34:26+00:00"
+
+
+def test_offset_time_is_converted_to_utc():
+    parsed = parse_iotda({"properties": {
+        "point_id": "P-01", "recorded_at": "2026-07-09T20:34:26+08:00",
+    }})
+
+    assert parsed["recorded_at"] == "2026-07-09T12:34:26+00:00"
 
 
 def test_huawei_test_value_falls_back_to_strain():

@@ -4,6 +4,7 @@ import json
 from datetime import datetime, timezone
 
 from .alarms import evaluate_alarms
+from .time_utils import canonical_timestamp
 
 
 FLOAT_FIELDS = {"strain", "displacement", "temperature", "vibration_peak"}
@@ -24,13 +25,9 @@ def _number(value, caster):
 
 def _timestamp(*values):
     for value in values:
-        if not value or value == "string":
-            continue
-        try:
-            datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-        except ValueError:
-            continue
-        return str(value)
+        normalized = canonical_timestamp(value)
+        if normalized:
+            return normalized
     return datetime.now(timezone.utc).isoformat()
 
 
