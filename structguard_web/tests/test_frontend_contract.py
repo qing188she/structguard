@@ -61,6 +61,15 @@ def test_base_uses_single_stylesheet():
     assert "css/refinements.css" not in template
 
 
+def test_repository_excludes_obsolete_frontend_placeholders_and_local_tool_state():
+    repository_root = Path(__file__).parents[2]
+    ignore = (repository_root / ".gitignore").read_text(encoding="utf-8")
+    assert not (STATIC_CSS / "refinements.css").exists()
+    assert not (STATIC_CSS.parent / "img" / "README.md").exists()
+    assert ".superpowers/" in ignore
+    assert ".workbuddy/" in ignore
+
+
 def test_sidebar_brand_uses_prominent_balanced_dimensions():
     css = (STATIC_CSS / "style.css").read_text(encoding="utf-8").lower()
     assert "width:248px;flex-direction:column" in css
