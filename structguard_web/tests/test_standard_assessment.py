@@ -72,3 +72,27 @@ def test_level_three_component_alarm_produces_grade_four(tmp_path):
     assert report["health_grade"] == "IV"
     assert report["health_score"] == 30
     assert report["expert_review_required"] is True
+
+
+def test_invalid_sample_creates_non_structural_quality_event(tmp_path):
+    connection = connection_for(tmp_path)
+    ingest_payload(connection, {"properties": {
+        "point_id": "QUALITY-ALARM", "strain": "bad",
+    }})
+    event = connection.execute(
+        "SELECT * FROM alarm_event WHERE alarm_type='data_quality'"
+    ).fetchone()
+    assert event["status"] == "open"
+    assert event["category"] == "data_quality"
+    assert event["affects_health"] == 0
+
+
+def test_stale_structural_samples_return_insufficient_instead_of_high_score(tmp_path):
+    connection = connection_for(tmp_path)
+    ingest_payload(connection, {"properties": {"point_id": "STALE-1", "strain": 100}})
+    connection.execute("UPDATE monitor_data SET recorded_at='2020-01-01T00:00:00+00:00'")
+    connection.commit()
+    report = build_report(connection)
+    assert report["assessment_status"] == "insufficient"
+    assert report["health_grade"] is None
+    assert report["health_score"] is None

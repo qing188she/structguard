@@ -100,6 +100,11 @@ def process_sample_alarms(connection, monitor_id, record):
             events.append({"metric": metric, "alarm_type": alarm_type, "value": value,
                 "level": classifier(value), "category": "system_operation",
                 "evaluation_scope": "system", "affects_health": 0, "message": message})
+    issue_count = len([item for item in record.get("quality_issues", "").split(",") if item])
+    events.append({"metric": "data_quality", "alarm_type": "data_quality",
+        "value": issue_count, "level": 1 if record.get("data_status") == "invalid" else 0,
+        "category": "data_quality", "evaluation_scope": "system", "affects_health": 0,
+        "message": "监测数据质量异常"})
     current = []
     for event in events:
         updated = _advance(connection, monitor_id, record, event)

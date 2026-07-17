@@ -346,9 +346,20 @@ def build_report(connection):
     open_alarms = connection.execute("SELECT COUNT(*) FROM alarm_event WHERE status='open'").fetchone()[0]
     devices = connection.execute("SELECT COUNT(*) FROM device_status").fetchone()[0]
     online = connection.execute("SELECT COUNT(*) FROM device_status WHERE cat1_state=1").fetchone()[0]
-    config_counts = connection.execute("""SELECT COUNT(*) total,
-        SUM(CASE WHEN config_status='demo' THEN 1 ELSE 0 END) demo
-        FROM monitor_metric_config WHERE enabled=1 AND affects_health=1""").fetchone()
+    health_configs = connection.execute("""SELECT point_id, metric, config_status
+        FROM monitor_metric_config WHERE enabled=1 AND affects_health=1""").fetchall()
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+    supported_metrics = {"risk_level", "strain", "displacement", "vibration_rms_10min"}
+    fresh_complete = bool(health_configs)
+    for config in health_configs:
+        metric = config["metric"]
+        if metric not in supported_metrics or not connection.execute(
+            f"""SELECT 1 FROM monitor_data WHERE point_id=? AND {metric} IS NOT NULL
+            AND julianday(recorded_at) >= julianday(?) LIMIT 1""",
+            (config["point_id"], cutoff),
+        ).fetchone():
+            fresh_complete = False
+            break
     active = connection.execute("""SELECT a.level, a.max_level, a.evaluation_scope,
         COALESCE(c.critical_overall, 0) critical_overall
         FROM alarm_event a LEFT JOIN monitor_metric_config c
@@ -357,8 +368,9 @@ def build_report(connection):
     grade = None
     assessment_status = "insufficient"
     advice = "尚无可用的结构指标配置和样本，不能形成健康度结论。"
-    if config_counts["total"]:
-        assessment_status = "demo" if config_counts["demo"] else "approved"
+    if fresh_complete:
+        assessment_status = ("demo" if any(row["config_status"] == "demo"
+                                             for row in health_configs) else "approved")
         levels = [row["max_level"] or row["level"] or 0 for row in active]
         level2 = sum(level == 2 for level in levels)
         level3 = sum(level >= 3 for level in levels)
