@@ -61,6 +61,25 @@ CREATE TABLE IF NOT EXISTS alarm_event (
     value REAL,
     occurred_at TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'open',
+    metric TEXT,
+    level INTEGER,
+    max_level INTEGER,
+    category TEXT NOT NULL DEFAULT 'legacy',
+    evaluation_scope TEXT NOT NULL DEFAULT 'system',
+    affects_health INTEGER NOT NULL DEFAULT 0,
+    current_value REAL,
+    peak_value REAL,
+    started_at TEXT,
+    last_occurred_at TEXT,
+    ended_at TEXT,
+    occurrence_count INTEGER NOT NULL DEFAULT 1,
+    recovery_count INTEGER NOT NULL DEFAULT 0,
+    handling_status TEXT NOT NULL DEFAULT 'unhandled',
+    handling_action TEXT NOT NULL DEFAULT '',
+    handled_at TEXT,
+    inspection_advice TEXT NOT NULL DEFAULT '',
+    threshold_basis TEXT NOT NULL DEFAULT '',
+    legacy INTEGER NOT NULL DEFAULT 0,
     FOREIGN KEY(monitor_id) REFERENCES monitor_data(id)
 );
 CREATE TABLE IF NOT EXISTS device_status (
@@ -131,6 +150,38 @@ def migrate_database(connection) -> None:
         )
         connection.execute("""CREATE UNIQUE INDEX IF NOT EXISTS uq_monitor_request_id
             ON monitor_data(request_id) WHERE request_id IS NOT NULL""")
+        has_alarm_table = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='alarm_event'"
+        ).fetchone()
+        alarm_columns = ({row[1] for row in connection.execute("PRAGMA table_info(alarm_event)")}
+                         if has_alarm_table else set())
+        legacy_alarm_schema = bool(has_alarm_table and "metric" not in alarm_columns)
+        alarm_additions = {
+            "metric": "TEXT", "level": "INTEGER", "max_level": "INTEGER",
+            "category": "TEXT NOT NULL DEFAULT 'legacy'",
+            "evaluation_scope": "TEXT NOT NULL DEFAULT 'system'",
+            "affects_health": "INTEGER NOT NULL DEFAULT 0",
+            "current_value": "REAL", "peak_value": "REAL", "started_at": "TEXT",
+            "last_occurred_at": "TEXT", "ended_at": "TEXT",
+            "occurrence_count": "INTEGER NOT NULL DEFAULT 1",
+            "recovery_count": "INTEGER NOT NULL DEFAULT 0",
+            "handling_status": "TEXT NOT NULL DEFAULT 'unhandled'",
+            "handling_action": "TEXT NOT NULL DEFAULT ''", "handled_at": "TEXT",
+            "inspection_advice": "TEXT NOT NULL DEFAULT ''",
+            "threshold_basis": "TEXT NOT NULL DEFAULT ''",
+            "legacy": "INTEGER NOT NULL DEFAULT 0",
+        }
+        if has_alarm_table:
+            for name, definition in alarm_additions.items():
+                if name not in alarm_columns:
+                    connection.execute(f"ALTER TABLE alarm_event ADD COLUMN {name} {definition}")
+            if legacy_alarm_schema:
+                connection.execute("""UPDATE alarm_event SET status='closed', legacy=1,
+                    category='legacy', handling_status='legacy', ended_at=occurred_at,
+                    started_at=occurred_at, last_occurred_at=occurred_at,
+                    current_value=value, peak_value=value""")
+            connection.execute("""CREATE UNIQUE INDEX IF NOT EXISTS uq_active_alarm
+                ON alarm_event(point_id, metric, alarm_type) WHERE status='open'""")
 
 
 def init_database(path) -> None:
@@ -208,16 +259,100 @@ def alarm_summary(connection, status=None):
     return {"total": len(items), "counts": counts, "items": items}
 
 
+def handle_alarm(connection, alarm_id, action):
+    action = str(action or "").strip()
+    if not action:
+        raise ValueError("handling action is required")
+    handled_at = datetime.now(timezone.utc).isoformat()
+    with connection:
+        cursor = connection.execute("""UPDATE alarm_event SET handling_status='handled',
+            handling_action=?, handled_at=? WHERE id=?""", (action, handled_at, alarm_id))
+        if not cursor.rowcount:
+            raise LookupError("alarm not found")
+    return dict(connection.execute("SELECT * FROM alarm_event WHERE id=?", (alarm_id,)).fetchone())
+
+
+def metric_configs(connection, point_id=None):
+    if point_id:
+        cursor = connection.execute(
+            "SELECT * FROM monitor_metric_config WHERE point_id=? ORDER BY metric", (point_id,))
+    else:
+        cursor = connection.execute(
+            "SELECT * FROM monitor_metric_config ORDER BY point_id, metric")
+    return _rows(cursor)
+
+
+CONFIG_UPDATE_FIELDS = {
+    "bridge_type", "monitor_category", "component_id", "evaluation_scope",
+    "affects_health", "critical_overall", "level1_lower", "level1_upper",
+    "level2_lower", "level2_upper", "level3_lower", "level3_upper", "enabled",
+    "config_status", "threshold_basis", "inspection_advice",
+}
+
+
+def update_metric_config(connection, point_id, metric, changes):
+    values = {key: value for key, value in changes.items() if key in CONFIG_UPDATE_FIELDS}
+    if not values:
+        raise ValueError("no supported configuration fields")
+    if values.get("config_status") not in (None, "demo", "approved"):
+        raise ValueError("invalid config status")
+    values["updated_at"] = datetime.now(timezone.utc).isoformat()
+    assignments = ", ".join(f"{key}=?" for key in values)
+    with connection:
+        cursor = connection.execute(
+            f"UPDATE monitor_metric_config SET {assignments} WHERE point_id=? AND metric=?",
+            (*values.values(), point_id, metric),
+        )
+        if not cursor.rowcount:
+            raise LookupError("metric configuration not found")
+    return dict(connection.execute("""SELECT * FROM monitor_metric_config
+        WHERE point_id=? AND metric=?""", (point_id, metric)).fetchone())
+
+
 def build_report(connection):
     data_points = connection.execute("SELECT COUNT(*) FROM monitor_data").fetchone()[0]
     open_alarms = connection.execute("SELECT COUNT(*) FROM alarm_event WHERE status='open'").fetchone()[0]
     devices = connection.execute("SELECT COUNT(*) FROM device_status").fetchone()[0]
     online = connection.execute("SELECT COUNT(*) FROM device_status WHERE cat1_state=1").fetchone()[0]
-    avg_risk = connection.execute("SELECT COALESCE(AVG(risk_level), 0) FROM monitor_data").fetchone()[0]
-    health_score = max(0, round(100 - avg_risk * 22 - min(open_alarms, 10) * 2))
-    advice = "保持常规巡检频率"
-    if open_alarms >= 5 or avg_risk >= 1:
-        advice = "建议安排重点复核并检查高风险测点"
+    config_counts = connection.execute("""SELECT COUNT(*) total,
+        SUM(CASE WHEN config_status='demo' THEN 1 ELSE 0 END) demo
+        FROM monitor_metric_config WHERE enabled=1 AND affects_health=1""").fetchone()
+    active = connection.execute("""SELECT a.level, a.max_level, a.evaluation_scope,
+        COALESCE(c.critical_overall, 0) critical_overall
+        FROM alarm_event a LEFT JOIN monitor_metric_config c
+        ON c.point_id=a.point_id AND c.metric=a.metric
+        WHERE a.status='open' AND a.affects_health=1""").fetchall()
+    grade = None
+    assessment_status = "insufficient"
+    advice = "尚无可用的结构指标配置和样本，不能形成健康度结论。"
+    if config_counts["total"]:
+        assessment_status = "demo" if config_counts["demo"] else "approved"
+        levels = [row["max_level"] or row["level"] or 0 for row in active]
+        level2 = sum(level == 2 for level in levels)
+        level3 = sum(level >= 3 for level in levels)
+        severe_component = any(
+            (row["max_level"] or row["level"] or 0) >= 3
+            and row["evaluation_scope"] == "component" for row in active
+        )
+        critical_level2 = any(
+            (row["max_level"] or row["level"] or 0) >= 2 and row["critical_overall"]
+            for row in active
+        )
+        if level3 >= 2 or severe_component:
+            grade = "IV"
+        elif level3 >= 1 or level2 >= 2 or critical_level2:
+            grade = "III"
+        elif level2 == 1 or any(level == 1 for level in levels):
+            grade = "II"
+        else:
+            grade = "I"
+        advice = "保持常规巡检频率。" if grade == "I" else "安排重点复核并检查异常测点。"
+        if grade in {"III", "IV"}:
+            advice += " 该结论需要专家研判。"
+    health_score = {"I": 100, "II": 85, "III": 60, "IV": 30}.get(grade)
     return {"data_points": data_points, "open_alarms": open_alarms, "devices": devices,
-            "online_devices": online, "online_rate": round(online / devices * 100, 1) if devices else 0,
-            "health_score": health_score, "advice": advice}
+            "online_devices": online,
+            "online_rate": round(online / devices * 100, 1) if devices else 0,
+            "health_grade": grade, "health_score": health_score,
+            "assessment_status": assessment_status,
+            "expert_review_required": grade in {"III", "IV"}, "advice": advice}

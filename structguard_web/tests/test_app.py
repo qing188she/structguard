@@ -15,7 +15,8 @@ def test_receive_latest_history_alarms_and_report(client):
     assert client.post("/api/iotda/receive", json=payload).status_code == 200
     assert client.get("/api/latest").get_json()["items"][0]["point_id"] == "P-09"
     assert len(client.get("/api/history?field=strain&range=1h").get_json()["items"]) == 1
-    assert client.get("/api/alarms").get_json()["total"] == 5
+    # vibration_peak is display-only; the standard alarm metric is vibration_rms_10min.
+    assert client.get("/api/alarms").get_json()["total"] == 4
     assert client.get("/api/report").get_json()["data_points"] == 1
 
 
@@ -67,6 +68,33 @@ def test_dashboard_api_aggregates_live_database(client):
     assert data["latest"][0]["point_id"] == "P-LIVE"
     assert isinstance(data["alarms"], list)
     assert data["history"][0]["value"] == 121.5
+
+
+def test_alarm_can_be_handled_without_forcing_recovery(client):
+    client.post("/api/iotda/receive", json={"properties": {
+        "point_id": "HANDLE-1", "risk_level": 2,
+    }})
+    alarm_id = client.get("/api/alarms?status=open").get_json()["items"][0]["id"]
+    assert client.post(f"/api/alarms/{alarm_id}/handle", json={"action": ""}).status_code == 400
+    response = client.post(f"/api/alarms/{alarm_id}/handle", json={"action": "现场复测并记录"})
+    assert response.status_code == 200
+    item = response.get_json()["item"]
+    assert item["handling_status"] == "handled"
+    assert item["status"] == "open"
+
+
+def test_metric_configuration_can_be_reviewed_and_updated(client):
+    client.post("/api/iotda/receive", json={"properties": {
+        "point_id": "CONFIG-API", "strain": 120,
+    }})
+    items = client.get("/api/configs?point_id=CONFIG-API").get_json()["items"]
+    assert items[0]["config_status"] == "demo"
+    response = client.put("/api/configs/CONFIG-API/strain", json={
+        "level1_upper": 140, "level2_upper": 170, "level3_upper": 200,
+        "config_status": "approved", "threshold_basis": "设计文件复核值",
+    })
+    assert response.status_code == 200
+    assert response.get_json()["item"]["level3_upper"] == 200
 
 
 def test_dashboard_renders_when_latest_record_has_no_strain(client):

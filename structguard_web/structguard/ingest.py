@@ -4,7 +4,7 @@ import json
 import math
 from datetime import datetime, timezone
 
-from .alarms import evaluate_alarms
+from .alarms import process_sample_alarms
 from .time_utils import canonical_timestamp
 from .metric_config import ensure_demo_metric_configs
 
@@ -114,7 +114,6 @@ def ingest_payload(connection, payload: dict, source="adapter") -> dict:
         ).fetchone()
         if existing:
             return {"record": dict(existing), "alarms": [], "duplicate": True}
-    alarms = evaluate_alarms(record)
     received_at = datetime.now(timezone.utc).isoformat()
     with connection:
         cursor = connection.execute(
@@ -134,6 +133,7 @@ def ingest_payload(connection, payload: dict, source="adapter") -> dict:
         )
         record_id = cursor.lastrowid
         ensure_demo_metric_configs(connection, record)
+        alarms = process_sample_alarms(connection, record_id, record)
         connection.execute(
             """INSERT INTO device_status(point_id, cat1_state, ack_ms, cache_len, last_seen)
             VALUES (?, ?, ?, ?, ?)
@@ -144,14 +144,6 @@ def ingest_payload(connection, payload: dict, source="adapter") -> dict:
             (record["point_id"], record["cat1_state"], record["ack_ms"],
              record["cache_len"], record["recorded_at"]),
         )
-        for alarm in alarms:
-            connection.execute(
-                """INSERT INTO alarm_event
-                (monitor_id, point_id, alarm_type, severity, message, value, occurred_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                (record_id, record["point_id"], alarm["alarm_type"], alarm["severity"],
-                 alarm["message"], alarm["value"], record["recorded_at"]),
-            )
     saved = {"id": record_id, **record, "source": source, "request_id": request_id,
              "service_id": service_id, "received_at": received_at}
     return {"record": saved, "alarms": alarms, "duplicate": False}

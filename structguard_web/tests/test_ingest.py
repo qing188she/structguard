@@ -47,7 +47,7 @@ def test_services_merge_in_order():
 def test_all_alarm_rules_can_fire_together():
     alarms = evaluate_alarms(BASE)
     assert {item["alarm_type"] for item in alarms} == {
-        "structure_risk", "vibration", "latency", "cache", "offline"
+        "structure_risk", "latency", "cache", "offline"
     }
 
 
@@ -66,7 +66,7 @@ def test_ingest_saves_raw_json_and_updates_device(tmp_path):
     assert json.loads(row["raw_json"])["properties"]["point_id"] == "P-01"
     assert device["point_id"] == "P-01"
     assert device["cat1_state"] == 0
-    assert count == 5
+    assert count == 4
 
 
 def test_missing_fields_are_nullable(tmp_path):

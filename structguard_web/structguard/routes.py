@@ -3,7 +3,10 @@ import sqlite3
 
 from flask import Blueprint, current_app, jsonify, render_template, request
 
-from .database import alarm_summary, build_report, connect_database, history_records, latest_records
+from .database import (
+    alarm_summary, build_report, connect_database, handle_alarm, history_records,
+    latest_records, metric_configs, update_metric_config,
+)
 from .ingest import ingest_payload
 from .mock_data import make_mock_payload
 
@@ -97,6 +100,43 @@ def alarms():
     connection = db()
     try: return jsonify(alarm_summary(connection, request.args.get("status")))
     finally: connection.close()
+
+
+@bp.post("/api/alarms/<int:alarm_id>/handle")
+def handle_alarm_api(alarm_id):
+    payload = request.get_json(silent=True) or {}
+    connection = db()
+    try:
+        return jsonify(item=handle_alarm(connection, alarm_id, payload.get("action")))
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    except LookupError as error:
+        return jsonify(error=str(error)), 404
+    finally:
+        connection.close()
+
+
+@bp.get("/api/configs")
+def configs_api():
+    connection = db()
+    try:
+        return jsonify(items=metric_configs(connection, request.args.get("point_id")))
+    finally:
+        connection.close()
+
+
+@bp.put("/api/configs/<point_id>/<metric>")
+def update_config_api(point_id, metric):
+    payload = request.get_json(silent=True) or {}
+    connection = db()
+    try:
+        return jsonify(item=update_metric_config(connection, point_id, metric, payload))
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    except LookupError as error:
+        return jsonify(error=str(error)), 404
+    finally:
+        connection.close()
 
 
 @bp.get("/api/report")
