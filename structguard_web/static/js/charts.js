@@ -30,13 +30,14 @@ function setupOverview() {
   const chart = echarts.init(document.querySelector('#overview-chart'));
   const refresh = async () => {
     const data = await api('/api/dashboard');
-    document.querySelector('[data-dashboard-score]').textContent = data.report.health_score;
+    document.querySelector('[data-dashboard-score]').textContent = data.report.health_grade || '—';
+    document.querySelector('[data-dashboard-score-detail]').textContent = `${data.report.health_score ?? '—'} 分 · ${data.report.assessment_status}`;
     document.querySelector('[data-dashboard-online-rate]').textContent = `${data.report.online_rate}%`;
     document.querySelector('[data-dashboard-online-detail]').textContent = `${data.report.online_devices} / ${data.report.devices} 个测点`;
     document.querySelector('[data-dashboard-alarms]').textContent = data.report.open_alarms;
     document.querySelector('[data-dashboard-records]').textContent = data.report.data_points;
-    document.querySelector('[data-dashboard-gauge-score]').textContent = data.report.health_score;
-    document.querySelector('[data-dashboard-gauge]').style.setProperty('--score', data.report.health_score);
+    document.querySelector('[data-dashboard-gauge-score]').textContent = data.report.health_grade || '—';
+    document.querySelector('[data-dashboard-gauge]').style.setProperty('--score', data.report.health_score || 0);
     document.querySelector('[data-dashboard-advice]').textContent = data.report.advice;
     document.querySelector('[data-dashboard-updated]').textContent = `更新于 ${new Date().toLocaleTimeString()}`;
     const list = document.querySelector('.data-list');

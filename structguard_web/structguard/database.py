@@ -249,7 +249,13 @@ def history_records(connection, field, range_name, point_id=None):
 
 
 def alarm_summary(connection, status=None):
-    where, params = (" WHERE status = ?", [status]) if status else ("", [])
+    filters = {
+        "open": (" WHERE status='open'", []),
+        "closed": (" WHERE status='closed' AND legacy=0", []),
+        "handled": (" WHERE handling_status='handled'", []),
+        "legacy": (" WHERE legacy=1", []),
+    }
+    where, params = filters.get(status, ("", []))
     items = _rows(connection.execute(
         "SELECT * FROM alarm_event" + where + " ORDER BY occurred_at DESC", params
     ))
