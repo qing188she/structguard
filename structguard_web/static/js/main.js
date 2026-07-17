@@ -47,7 +47,6 @@ document.addEventListener('DOMContentLoaded', () => {
   tick();
   setInterval(tick, 1000);
   setupAlarmPolling();
-  if (document.querySelector('[data-report]')) createPoller(loadReport);
   setupDebug();
 });
 
@@ -91,17 +90,6 @@ document.addEventListener('click', async event => {
   });
   loadAlarms(document.querySelector('[data-alarm-status]')?.value || '');
 });
-
-async function loadReport() {
-  const root = document.querySelector('[data-report]');
-  if (!root) return;
-  try {
-    const r = await api('/api/report');
-    root.innerHTML = `<article class="panel summary"><div class="panel-head"><div><span>综合研判</span><h2>结构健康评估</h2></div></div><div class="report-score">${r.health_grade || '—'}<small>${r.health_score ?? '—'} 分（展示映射）</small></div><p>${r.advice}</p></article><article class="panel"><h2>评估状态</h2><ul><li>${r.assessment_status}</li><li>${r.data_points} 条监测记录</li><li>${r.devices} 个已登记测点</li><li>设备在线率 ${r.online_rate}%</li></ul></article><article class="panel"><h2>风险概况</h2><strong class="report-score">${r.open_alarms}</strong><p>当前活动报警事件</p></article><article class="panel"><h2>巡检建议</h2><p>${r.advice}</p></article>`;
-  } catch (error) {
-    root.insertAdjacentHTML('afterbegin', `<p class="danger">报告刷新失败：${error.message}</p>`);
-  }
-}
 
 function setupDebug() {
   const input = document.querySelector('[data-debug-input]');

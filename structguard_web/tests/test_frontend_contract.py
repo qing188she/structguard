@@ -19,16 +19,19 @@ def test_dashboard_uses_aggregate_endpoint():
     assert "/api/dashboard" in charts
 
 
-def test_dashboard_exposes_every_dynamic_value_as_a_stable_hook():
-    template = (Path(__file__).parents[1] / "templates" / "dashboard.html").read_text(encoding="utf-8")
+def test_dashboard_contains_only_operational_summary_hooks():
+    template = (TEMPLATES / "dashboard.html").read_text(encoding="utf-8")
     for hook in (
-        "data-dashboard-score", "data-dashboard-online-rate",
-        "data-dashboard-online-detail", "data-dashboard-alarms",
-        "data-dashboard-records", "data-dashboard-gauge",
-        "data-dashboard-gauge-score", "data-dashboard-advice",
+        "data-dashboard-online-rate", "data-dashboard-online-detail",
+        "data-dashboard-alarms", "data-dashboard-records",
         "data-dashboard-updated",
     ):
         assert hook in template
+    for removed in (
+        "data-dashboard-score", "data-dashboard-gauge", "data-dashboard-advice",
+        "结构健康等级", "巡检建议", "JT/T 健康等级",
+    ):
+        assert removed not in template
 
 
 def test_dashboard_refresh_updates_all_values_and_formats_local_time():
@@ -37,11 +40,27 @@ def test_dashboard_refresh_updates_all_values_and_formats_local_time():
     assert "formatLocalDateTime" in main
     assert "formatLocalTime" in main
     assert "data-dashboard-online-detail" in charts
-    assert "data-dashboard-gauge-score" in charts
-    assert "data-dashboard-advice" in charts
     assert "data-dashboard-updated" in charts
     assert "recorded_at.slice" not in charts
     assert "occurred_at.slice" not in charts
+
+
+def test_sidebar_and_scripts_do_not_reference_removed_report_module():
+    base = (TEMPLATES / "base.html").read_text(encoding="utf-8")
+    main = (STATIC_JS / "main.js").read_text(encoding="utf-8")
+    charts = (STATIC_JS / "charts.js").read_text(encoding="utf-8")
+    assert "巡检报告" not in base
+    assert "'/report'" not in base
+    assert "/api/report" not in main
+    assert "data-report" not in main
+    assert "health_" not in charts
+
+
+def test_dashboard_uses_full_width_trend_without_health_report_styles():
+    css = (STATIC_CSS / "style.css").read_text(encoding="utf-8")
+    assert ".dashboard-trend{grid-column:1/-1}" in css
+    assert ".report-layout" not in css
+    assert ".report-score" not in css
 
 
 def test_warm_paper_theme_replaces_dark_glass_tokens():
