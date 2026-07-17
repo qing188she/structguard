@@ -56,6 +56,19 @@ def test_sidebar_and_scripts_do_not_reference_removed_report_module():
     assert "health_" not in charts
 
 
+def test_public_documentation_does_not_advertise_removed_report_module():
+    repository = Path(__file__).parents[1]
+    documents = [
+        repository / "README.md",
+        repository / "docs" / "USER_AND_IOTDA_GUIDE.md",
+        repository / "docs" / "PROJECT_HANDOVER_MANUAL.md",
+    ]
+    content = "\n".join(path.read_text(encoding="utf-8") for path in documents)
+    assert "/api/report" not in content
+    assert "### 2.5 巡检报告" not in content
+    assert "`/report`" not in content
+
+
 def test_dashboard_uses_full_width_trend_without_health_report_styles():
     css = (STATIC_CSS / "style.css").read_text(encoding="utf-8")
     assert ".dashboard-trend{grid-column:1/-1}" in css

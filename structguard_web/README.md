@@ -1,6 +1,6 @@
 # StructGuard 结构监测云平台
 
-一个面向桥梁及城市基础设施巡检辅助的 Flask 预览系统，包含实时监测、历史趋势、报警、数据报告与 IoTDA 调试功能。
+一个面向桥梁及城市基础设施监测的 Flask 预览系统，包含实时监测、历史趋势、超限报警、报警记录与 IoTDA 调试功能。
 
 完整文档：
 
@@ -26,9 +26,9 @@ python -m pytest -q
 
 - `POST /api/iotda/receive`：接收 IoTDA JSON。
 - `GET /api/latest`：各测点最新数据。
+- `GET /api/dashboard`：运行统计、最新状态、最近报警和 24 小时趋势。
 - `GET /api/history?field=strain&range=24h`：历史序列；范围支持 `1h`、`6h`、`24h`。
 - `GET /api/alarms`：报警事件及统计。
-- `GET /api/report`：数据库动态聚合的巡检报告。
 - `POST /api/mock/push`：新增模拟数据，可用 JSON 字段覆盖默认值。
 
 IoTDA 示例：

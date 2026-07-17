@@ -8,7 +8,7 @@
 
 ## 2. 项目概览
 
-StructGuard 是一个结构健康监测预览系统，适用于桥梁、人行天桥和城市基础设施的巡检辅助。系统将设备遥测数据标准化后写入 SQLite，根据阈值生成报警，并通过浏览器展示运行总览、实时测点、历史趋势、报警和巡检报告。
+StructGuard 是一个结构监测预览系统，适用于桥梁、人行天桥和城市基础设施的数据采集与超限预警。系统将设备遥测数据标准化后写入 SQLite，根据配置阈值生成并记录报警，通过浏览器展示运行总览、实时测点、历史趋势和报警中心。
 
 当前版本定位为单机演示和对接验证版本，不是已经完成安全加固的生产系统。
 
@@ -24,11 +24,10 @@ StructGuard 是一个结构健康监测预览系统，适用于桥梁、人行�
 
 | 地址 | 功能 |
 | --- | --- |
-| `/` | 运行总览、健康度、最新状态和最近报警 |
+| `/` | 运行统计、24 小时趋势、最新状态和最近报警 |
 | `/realtime` | 最新测点数据，每 5 秒自动刷新 |
 | `/history` | 按字段查询 1h、6h、24h 历史趋势 |
 | `/alarms` | 报警统计与事件列表 |
-| `/report` | 根据数据库动态生成巡检辅助报告 |
 | `/debug` | 手工提交 IoTDA JSON 并查看解析结果 |
 
 ## 3. 代码目录
@@ -47,9 +46,9 @@ structguard_web/
 │   ├── routes.py             # 页面和 JSON API
 │   ├── ingest.py             # IoTDA 数据解析、标准化和入库
 │   ├── alarms.py             # 报警规则
-│   ├── database.py           # 表结构及查询、报告聚合
+│   ├── database.py           # 表结构、运行统计及数据查询
 │   └── mock_data.py          # 初始样本和模拟上报
-├── templates/                # 六个页面及公共布局
+├── templates/                # 五个页面及公共布局
 ├── static/css/               # 视觉系统
 ├── static/js/                # API 调用、图表和实时刷新
 └── tests/                    # 自动化测试
@@ -70,8 +69,8 @@ POST /api/iotda/receive
         └─ 写入 alarm_event
                  │
                  ▼
-        /api/latest /api/history
-        /api/alarms /api/report
+        /api/dashboard /api/latest
+        /api/history /api/alarms
                  │
                  ▼
         浏览器每 5 秒刷新数据库数据
@@ -130,9 +129,9 @@ POST /api/iotda/receive
 | --- | --- | --- |
 | `POST /api/iotda/receive` | JSON 对象或 IoTDA 通知信封 | `{record, alarms, duplicate}`，返回 200 |
 | `GET /api/latest` | 无 | `{items, devices}`，200 |
+| `GET /api/dashboard` | 无 | `{stats, latest, alarms, history}`，200 |
 | `GET /api/history?field=strain&range=24h&point_id=P-01` | 查询参数 | `{items}`，200；非法字段或范围返回 400 |
 | `GET /api/alarms?status=open` | 可选状态 | `{total, counts, items}`，200 |
-| `GET /api/report` | 无 | 数据库聚合报告，200 |
 | `POST /api/mock/push` | 可选字段覆盖 JSON | `{record, alarms}`，201 |
 
 历史字段白名单：`strain`、`displacement`、`temperature`、`vibration_peak`、`risk_level`、`ack_ms`。范围仅支持 `1h`、`6h`、`24h`。
