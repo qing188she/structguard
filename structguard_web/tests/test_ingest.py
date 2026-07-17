@@ -177,3 +177,38 @@ def test_late_sample_does_not_roll_back_device_status(tmp_path):
     assert (device["cat1_state"], device["ack_ms"], device["last_seen"]) == (
         1, 100, "2026-07-17T08:00:00+00:00",
     )
+
+
+def test_invalid_numeric_input_is_flagged_and_not_saved_as_nan(tmp_path):
+    db_path = tmp_path / "quality.db"
+    init_database(db_path)
+    connection = sqlite3.connect(db_path)
+    connection.row_factory = sqlite3.Row
+
+    result = ingest_payload(connection, {"properties": {
+        "point_id": "QUALITY-01", "strain": "not-a-number",
+        "displacement": float("nan"),
+    }})
+
+    assert result["record"]["data_status"] == "invalid"
+    assert "strain" in result["record"]["quality_issues"]
+    assert "displacement" in result["record"]["quality_issues"]
+    row = connection.execute("SELECT strain, displacement FROM monitor_data").fetchone()
+    assert tuple(row) == (None, None)
+
+
+def test_ingest_creates_only_observed_demo_configs(tmp_path):
+    db_path = tmp_path / "config.db"
+    init_database(db_path)
+    connection = sqlite3.connect(db_path)
+    connection.row_factory = sqlite3.Row
+
+    ingest_payload(connection, {"properties": {
+        "point_id": "CONFIG-01", "strain": 120, "risk_level": 0,
+    }})
+
+    rows = connection.execute("""SELECT metric, config_status
+        FROM monitor_metric_config WHERE point_id='CONFIG-01' ORDER BY metric""").fetchall()
+    assert [tuple(row) for row in rows] == [
+        ("risk_level", "demo"), ("strain", "demo"),
+    ]

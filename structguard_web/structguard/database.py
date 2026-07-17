@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS monitor_data (
     displacement REAL,
     temperature REAL,
     vibration_peak REAL,
+    vibration_rms_10min REAL,
     risk_level INTEGER,
     ack_ms INTEGER,
     cache_len INTEGER,
@@ -25,6 +26,30 @@ CREATE TABLE IF NOT EXISTS monitor_data (
     request_id TEXT,
     service_id TEXT,
     received_at TEXT NOT NULL DEFAULT ''
+    ,data_status TEXT NOT NULL DEFAULT 'valid'
+    ,quality_issues TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS monitor_metric_config (
+    point_id TEXT NOT NULL,
+    metric TEXT NOT NULL,
+    bridge_type TEXT NOT NULL DEFAULT 'generic',
+    monitor_category TEXT NOT NULL,
+    component_id TEXT NOT NULL,
+    evaluation_scope TEXT NOT NULL,
+    affects_health INTEGER NOT NULL DEFAULT 0,
+    critical_overall INTEGER NOT NULL DEFAULT 0,
+    level1_lower REAL,
+    level1_upper REAL,
+    level2_lower REAL,
+    level2_upper REAL,
+    level3_lower REAL,
+    level3_upper REAL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    config_status TEXT NOT NULL DEFAULT 'demo',
+    threshold_basis TEXT NOT NULL DEFAULT '',
+    inspection_advice TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY(point_id, metric)
 );
 CREATE TABLE IF NOT EXISTS alarm_event (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -88,10 +113,13 @@ def _normalize_stored_timestamps(connection) -> int:
 def migrate_database(connection) -> None:
     columns = {row[1] for row in connection.execute("PRAGMA table_info(monitor_data)")}
     additions = {
+        "vibration_rms_10min": "REAL",
         "source": "TEXT NOT NULL DEFAULT 'legacy'",
         "request_id": "TEXT",
         "service_id": "TEXT",
         "received_at": "TEXT NOT NULL DEFAULT ''",
+        "data_status": "TEXT NOT NULL DEFAULT 'valid'",
+        "quality_issues": "TEXT NOT NULL DEFAULT ''",
     }
     with connection:
         for name, definition in additions.items():

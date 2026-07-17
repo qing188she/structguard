@@ -180,6 +180,23 @@ def test_connection_enables_realtime_pragmas(tmp_path):
     assert connection.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
 
 
+def test_schema_supports_metric_configuration_and_quality(tmp_path):
+    connection = database(tmp_path)
+    monitor_columns = {
+        row[1] for row in connection.execute("PRAGMA table_info(monitor_data)")
+    }
+    config_columns = {
+        row[1] for row in connection.execute("PRAGMA table_info(monitor_metric_config)")
+    }
+
+    assert {"vibration_rms_10min", "data_status", "quality_issues"} <= monitor_columns
+    assert {
+        "point_id", "metric", "evaluation_scope", "affects_health",
+        "level1_upper", "level2_upper", "level3_upper",
+        "config_status", "inspection_advice",
+    } <= config_columns
+
+
 def test_backup_database_copies_existing_rows(tmp_path):
     path = tmp_path / "source.db"
     init_database(path)

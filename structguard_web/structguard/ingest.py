@@ -1,13 +1,15 @@
 """IoTDA payload normalization and transactional persistence."""
 
 import json
+import math
 from datetime import datetime, timezone
 
 from .alarms import evaluate_alarms
 from .time_utils import canonical_timestamp
+from .metric_config import ensure_demo_metric_configs
 
 
-FLOAT_FIELDS = {"strain", "displacement", "temperature", "vibration_peak"}
+FLOAT_FIELDS = {"strain", "displacement", "temperature", "vibration_peak", "vibration_rms_10min"}
 INT_FIELDS = {"risk_level", "ack_ms", "cache_len", "cat1_state"}
 FIELD_ALIASES = {
     "strain": ("test_value",),
@@ -18,7 +20,10 @@ def _number(value, caster):
     if value in (None, ""):
         return None
     try:
-        return caster(value)
+        parsed = caster(value)
+        if isinstance(parsed, float) and not math.isfinite(parsed):
+            return None
+        return parsed
     except (TypeError, ValueError):
         return None
 
@@ -75,6 +80,7 @@ def normalize_iotda(payload: dict) -> dict:
     record = {"point_id": str(
         source.get("point_id") or source.get("device_id") or fallback_point_id or "UNKNOWN"
     )}
+    quality_issues = []
     for field in FLOAT_FIELDS:
         value = source.get(field)
         for alias in FIELD_ALIASES.get(field, ()):
@@ -82,11 +88,18 @@ def normalize_iotda(payload: dict) -> dict:
                 break
             value = source.get(alias)
         record[field] = _number(value, float)
+        if value not in (None, "") and record[field] is None:
+            quality_issues.append(field)
     for field in INT_FIELDS:
-        record[field] = _number(source.get(field), int)
+        value = source.get(field)
+        record[field] = _number(value, int)
+        if value not in (None, "") and record[field] is None:
+            quality_issues.append(field)
     record["recorded_at"] = _timestamp(
         source.get("recorded_at"), source.get("event_time"), service_time, notification_time
     )
+    record["data_status"] = "invalid" if quality_issues else "valid"
+    record["quality_issues"] = ",".join(quality_issues)
     return {"record": record, "request_id": request_id, "service_id": service_id}
 
 
@@ -107,16 +120,20 @@ def ingest_payload(connection, payload: dict, source="adapter") -> dict:
         cursor = connection.execute(
             """INSERT INTO monitor_data
             (point_id, recorded_at, strain, displacement, temperature, vibration_peak,
+             vibration_rms_10min,
              risk_level, ack_ms, cache_len, cat1_state, raw_json, source,
-             request_id, service_id, received_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+             request_id, service_id, received_at, data_status, quality_issues)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (record["point_id"], record["recorded_at"], record["strain"],
              record["displacement"], record["temperature"], record["vibration_peak"],
+             record["vibration_rms_10min"],
              record["risk_level"], record["ack_ms"], record["cache_len"],
              record["cat1_state"], json.dumps(payload, ensure_ascii=False), source,
-             request_id, service_id, received_at),
+             request_id, service_id, received_at, record["data_status"],
+             record["quality_issues"]),
         )
         record_id = cursor.lastrowid
+        ensure_demo_metric_configs(connection, record)
         connection.execute(
             """INSERT INTO device_status(point_id, cat1_state, ack_ms, cache_len, last_seen)
             VALUES (?, ?, ?, ?, ?)
