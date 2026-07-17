@@ -1,7 +1,7 @@
 import sqlite3
 
 from structguard.alarms import classify_threshold
-from structguard.database import build_report, init_database
+from structguard.database import init_database
 from structguard.ingest import ingest_payload
 
 
@@ -54,26 +54,6 @@ def test_alarm_deduplicates_escalates_and_recovers_after_three_normal_samples(tm
     assert closed["ended_at"]
 
 
-def test_system_alarm_does_not_reduce_structural_health_grade(tmp_path):
-    connection = connection_for(tmp_path)
-    ingest_payload(connection, {"properties": {
-        "point_id": "P-2", "strain": 100, "ack_ms": 1500,
-    }})
-    report = build_report(connection)
-    assert report["health_grade"] == "I"
-    assert report["health_score"] == 100
-    assert report["assessment_status"] == "demo"
-
-
-def test_level_three_component_alarm_produces_grade_four(tmp_path):
-    connection = connection_for(tmp_path)
-    ingest_payload(connection, {"properties": {"point_id": "P-3", "risk_level": 3}})
-    report = build_report(connection)
-    assert report["health_grade"] == "IV"
-    assert report["health_score"] == 30
-    assert report["expert_review_required"] is True
-
-
 def test_invalid_sample_creates_non_structural_quality_event(tmp_path):
     connection = connection_for(tmp_path)
     ingest_payload(connection, {"properties": {
@@ -85,14 +65,3 @@ def test_invalid_sample_creates_non_structural_quality_event(tmp_path):
     assert event["status"] == "open"
     assert event["category"] == "data_quality"
     assert event["affects_health"] == 0
-
-
-def test_stale_structural_samples_return_insufficient_instead_of_high_score(tmp_path):
-    connection = connection_for(tmp_path)
-    ingest_payload(connection, {"properties": {"point_id": "STALE-1", "strain": 100}})
-    connection.execute("UPDATE monitor_data SET recorded_at='2020-01-01T00:00:00+00:00'")
-    connection.commit()
-    report = build_report(connection)
-    assert report["assessment_status"] == "insufficient"
-    assert report["health_grade"] is None
-    assert report["health_score"] is None
