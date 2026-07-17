@@ -341,62 +341,15 @@ def update_metric_config(connection, point_id, metric, changes):
         WHERE point_id=? AND metric=?""", (point_id, metric)).fetchone())
 
 
-def build_report(connection):
+def operational_stats(connection):
     data_points = connection.execute("SELECT COUNT(*) FROM monitor_data").fetchone()[0]
     open_alarms = connection.execute("SELECT COUNT(*) FROM alarm_event WHERE status='open'").fetchone()[0]
     devices = connection.execute("SELECT COUNT(*) FROM device_status").fetchone()[0]
     online = connection.execute("SELECT COUNT(*) FROM device_status WHERE cat1_state=1").fetchone()[0]
-    health_configs = connection.execute("""SELECT point_id, metric, config_status
-        FROM monitor_metric_config WHERE enabled=1 AND affects_health=1""").fetchall()
-    cutoff = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
-    supported_metrics = {"risk_level", "strain", "displacement", "vibration_rms_10min"}
-    fresh_complete = bool(health_configs)
-    for config in health_configs:
-        metric = config["metric"]
-        if metric not in supported_metrics or not connection.execute(
-            f"""SELECT 1 FROM monitor_data WHERE point_id=? AND {metric} IS NOT NULL
-            AND julianday(recorded_at) >= julianday(?) LIMIT 1""",
-            (config["point_id"], cutoff),
-        ).fetchone():
-            fresh_complete = False
-            break
-    active = connection.execute("""SELECT a.level, a.max_level, a.evaluation_scope,
-        COALESCE(c.critical_overall, 0) critical_overall
-        FROM alarm_event a LEFT JOIN monitor_metric_config c
-        ON c.point_id=a.point_id AND c.metric=a.metric
-        WHERE a.status='open' AND a.affects_health=1""").fetchall()
-    grade = None
-    assessment_status = "insufficient"
-    advice = "尚无可用的结构指标配置和样本，不能形成健康度结论。"
-    if fresh_complete:
-        assessment_status = ("demo" if any(row["config_status"] == "demo"
-                                             for row in health_configs) else "approved")
-        levels = [row["max_level"] or row["level"] or 0 for row in active]
-        level2 = sum(level == 2 for level in levels)
-        level3 = sum(level >= 3 for level in levels)
-        severe_component = any(
-            (row["max_level"] or row["level"] or 0) >= 3
-            and row["evaluation_scope"] == "component" for row in active
-        )
-        critical_level2 = any(
-            (row["max_level"] or row["level"] or 0) >= 2 and row["critical_overall"]
-            for row in active
-        )
-        if level3 >= 2 or severe_component:
-            grade = "IV"
-        elif level3 >= 1 or level2 >= 2 or critical_level2:
-            grade = "III"
-        elif level2 == 1 or any(level == 1 for level in levels):
-            grade = "II"
-        else:
-            grade = "I"
-        advice = "保持常规巡检频率。" if grade == "I" else "安排重点复核并检查异常测点。"
-        if grade in {"III", "IV"}:
-            advice += " 该结论需要专家研判。"
-    health_score = {"I": 100, "II": 85, "III": 60, "IV": 30}.get(grade)
-    return {"data_points": data_points, "open_alarms": open_alarms, "devices": devices,
-            "online_devices": online,
-            "online_rate": round(online / devices * 100, 1) if devices else 0,
-            "health_grade": grade, "health_score": health_score,
-            "assessment_status": assessment_status,
-            "expert_review_required": grade in {"III", "IV"}, "advice": advice}
+    return {
+        "data_points": data_points,
+        "open_alarms": open_alarms,
+        "devices": devices,
+        "online_devices": online,
+        "online_rate": round(online / devices * 100, 1) if devices else 0,
+    }

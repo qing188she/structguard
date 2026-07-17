@@ -1,9 +1,9 @@
 from datetime import datetime, timedelta, timezone
 
 from structguard.database import (
-    alarm_summary, backup_database, build_report, connect_database,
+    alarm_summary, backup_database, connect_database,
     history_records, init_database, latest_records, migrate_database,
-    rebuild_standard_alarm_state,
+    operational_stats, rebuild_standard_alarm_state,
 )
 from structguard.ingest import ingest_payload
 from structguard.mock_data import seed_database
@@ -58,7 +58,7 @@ def test_seed_covers_six_points_and_alarm_states(tmp_path):
     assert connection.execute("SELECT COUNT(*) FROM monitor_data WHERE source='seed'").fetchone()[0] == 150
 
 
-def test_queries_and_report_are_database_backed(tmp_path):
+def test_queries_and_operational_stats_are_database_backed(tmp_path):
     connection = database(tmp_path)
     now = datetime.now(timezone.utc)
     for point, hours, risk in [("P-01", 0, 0), ("P-01", 2, 2), ("P-02", 0, 1)]:
@@ -70,9 +70,9 @@ def test_queries_and_report_are_database_backed(tmp_path):
     assert len(history_records(connection, "strain", "1h")) == 2
     assert len(history_records(connection, "strain", "6h", "P-01")) == 2
     assert alarm_summary(connection)["total"] == 2
-    report = build_report(connection)
-    assert report["data_points"] == 3
-    assert report["open_alarms"] == 2
+    stats = operational_stats(connection)
+    assert stats["data_points"] == 3
+    assert stats["open_alarms"] == 2
 
 
 def test_latest_records_uses_sampling_time_not_arrival_id(tmp_path):

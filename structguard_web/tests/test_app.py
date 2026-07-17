@@ -1,7 +1,7 @@
 import pytest
 
 
-@pytest.mark.parametrize("path", ["/", "/realtime", "/history", "/alarms", "/report", "/debug"])
+@pytest.mark.parametrize("path", ["/", "/realtime", "/history", "/alarms", "/debug"])
 def test_pages_render(client, path):
     response = client.get(path)
     assert response.status_code == 200
@@ -9,7 +9,7 @@ def test_pages_render(client, path):
     assert b"STRUCTURAL INTELLIGENCE" not in response.data
 
 
-def test_receive_latest_history_alarms_and_report(client):
+def test_receive_latest_history_and_alarms(client):
     payload = {"properties": {"point_id": "P-09", "strain": 144, "risk_level": 2,
                               "vibration_peak": .9, "ack_ms": 1200, "cache_len": 1, "cat1_state": 0}}
     assert client.post("/api/iotda/receive", json=payload).status_code == 200
@@ -17,7 +17,11 @@ def test_receive_latest_history_alarms_and_report(client):
     assert len(client.get("/api/history?field=strain&range=1h").get_json()["items"]) == 1
     # vibration_peak is display-only; the standard alarm metric is vibration_rms_10min.
     assert client.get("/api/alarms").get_json()["total"] == 4
-    assert client.get("/api/report").get_json()["data_points"] == 1
+
+
+def test_removed_report_routes_return_404(client):
+    assert client.get("/report").status_code == 404
+    assert client.get("/api/report").status_code == 404
 
 
 def test_invalid_requests_return_json_error(client):
@@ -59,12 +63,17 @@ def test_iotda_duplicate_notification_returns_200(client):
     assert response.get_json()["duplicate"] is True
 
 
-def test_dashboard_api_aggregates_live_database(client):
+def test_dashboard_api_contains_only_operational_aggregates(client):
     client.post("/api/iotda/receive", json={"properties": {
         "point_id": "P-LIVE", "strain": 121.5, "cat1_state": 1,
     }})
     data = client.get("/api/dashboard").get_json()
-    assert data["report"]["data_points"] == 1
+    assert data["stats"]["data_points"] == 1
+    assert data["stats"]["online_devices"] == 1
+    assert "report" not in data
+    assert not ({
+        "health_grade", "health_score", "assessment_status", "advice",
+    } & data["stats"].keys())
     assert data["latest"][0]["point_id"] == "P-LIVE"
     assert isinstance(data["alarms"], list)
     assert data["history"][0]["value"] == 121.5

@@ -4,8 +4,8 @@ import sqlite3
 from flask import Blueprint, current_app, jsonify, render_template, request
 
 from .database import (
-    alarm_summary, build_report, connect_database, handle_alarm, history_records,
-    latest_records, metric_configs, update_metric_config,
+    alarm_summary, connect_database, handle_alarm, history_records,
+    latest_records, metric_configs, operational_stats, update_metric_config,
 )
 from .ingest import ingest_payload
 from .mock_data import make_mock_payload
@@ -21,13 +21,19 @@ def db():
 def dashboard():
     connection = db()
     try:
-        return render_template("dashboard.html", page="dashboard", latest=latest_records(connection), report=build_report(connection), alarms=alarm_summary(connection)["items"][:5])
+        return render_template(
+            "dashboard.html",
+            page="dashboard",
+            latest=latest_records(connection),
+            stats=operational_stats(connection),
+            alarms=alarm_summary(connection)["items"][:5],
+        )
     finally: connection.close()
 
 
 @bp.get("/<page>")
 def page(page):
-    if page not in {"realtime", "history", "alarms", "report", "debug"}:
+    if page not in {"realtime", "history", "alarms", "debug"}:
         return {"error": "not found"}, 404
     return render_template(f"{page}.html", page=page)
 
@@ -76,7 +82,7 @@ def dashboard_data():
     connection = db()
     try:
         return jsonify(
-            report=build_report(connection),
+            stats=operational_stats(connection),
             latest=latest_records(connection),
             alarms=alarm_summary(connection)["items"][:5],
             history=history_records(connection, "strain", "24h"),
@@ -137,13 +143,6 @@ def update_config_api(point_id, metric):
         return jsonify(error=str(error)), 404
     finally:
         connection.close()
-
-
-@bp.get("/api/report")
-def report():
-    connection = db()
-    try: return jsonify(build_report(connection))
-    finally: connection.close()
 
 
 @bp.post("/api/mock/push")
