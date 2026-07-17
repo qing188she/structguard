@@ -104,11 +104,41 @@ def test_legacy_database_migrates_without_changing_business_data(tmp_path):
     indexes = {row[1] for row in connection.execute("PRAGMA index_list(monitor_data)")}
     assert {"source", "request_id", "service_id", "received_at"} <= columns
     assert (row["point_id"], row["recorded_at"], row["strain"]) == (
-        "OLD-01", "2026-01-01T00:00:00Z", 88.5
+        "OLD-01", "2026-01-01T00:00:00+00:00", 88.5
     )
     assert row["source"] == "legacy"
     assert row["received_at"] == row["recorded_at"]
     assert "uq_monitor_request_id" in indexes
+
+
+def test_migration_normalizes_compact_times_across_related_tables(tmp_path):
+    connection = database(tmp_path)
+    with connection:
+        cursor = connection.execute("""INSERT INTO monitor_data
+            (point_id, recorded_at, raw_json, received_at)
+            VALUES ('COMPACT-01', '20260709T123426Z', '{}',
+                    '2026-07-09T12:34:27+00:00')""")
+        connection.execute("""INSERT INTO alarm_event
+            (monitor_id, point_id, alarm_type, severity, message, occurred_at)
+            VALUES (?, 'COMPACT-01', 'structure_risk', 'critical', 'risk',
+                    '20260709T123426Z')""", (cursor.lastrowid,))
+        connection.execute("""INSERT INTO device_status
+            (point_id, last_seen) VALUES ('COMPACT-01', '20260709T123426Z')""")
+
+    migrate_database(connection)
+    first = (
+        connection.execute("SELECT recorded_at FROM monitor_data").fetchone()[0],
+        connection.execute("SELECT occurred_at FROM alarm_event").fetchone()[0],
+        connection.execute("SELECT last_seen FROM device_status").fetchone()[0],
+    )
+    migrate_database(connection)
+    second = (
+        connection.execute("SELECT recorded_at FROM monitor_data").fetchone()[0],
+        connection.execute("SELECT occurred_at FROM alarm_event").fetchone()[0],
+        connection.execute("SELECT last_seen FROM device_status").fetchone()[0],
+    )
+
+    assert first == second == ("2026-07-09T12:34:26+00:00",) * 3
 
 
 def test_connection_enables_realtime_pragmas(tmp_path):

@@ -4,6 +4,8 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from .time_utils import canonical_timestamp
+
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS monitor_data (
@@ -59,6 +61,30 @@ def connect_database(path) -> sqlite3.Connection:
     return connection
 
 
+def _normalize_stored_timestamps(connection) -> int:
+    existing_tables = {row[0] for row in connection.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'"
+    )}
+    updated = 0
+    for table, column in (
+        ("monitor_data", "recorded_at"),
+        ("alarm_event", "occurred_at"),
+        ("device_status", "last_seen"),
+    ):
+        if table not in existing_tables:
+            continue
+        changes = []
+        for rowid, value in connection.execute(f"SELECT rowid, {column} FROM {table}"):
+            normalized = canonical_timestamp(value)
+            if normalized and normalized != value:
+                changes.append((normalized, rowid))
+        connection.executemany(
+            f"UPDATE {table} SET {column} = ? WHERE rowid = ?", changes
+        )
+        updated += len(changes)
+    return updated
+
+
 def migrate_database(connection) -> None:
     columns = {row[1] for row in connection.execute("PRAGMA table_info(monitor_data)")}
     additions = {
@@ -71,6 +97,7 @@ def migrate_database(connection) -> None:
         for name, definition in additions.items():
             if name not in columns:
                 connection.execute(f"ALTER TABLE monitor_data ADD COLUMN {name} {definition}")
+        _normalize_stored_timestamps(connection)
         connection.execute(
             "UPDATE monitor_data SET received_at = recorded_at WHERE received_at = ''"
         )
