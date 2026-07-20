@@ -4,9 +4,10 @@ import sqlite3
 from flask import Blueprint, current_app, jsonify, render_template, request
 
 from .database import (
-    alarm_summary, connect_database, handle_alarm, history_records,
+    alarm_summary, connect_database, delete_point, handle_alarm, history_records,
     latest_records, metric_configs, operational_stats, update_metric_config,
 )
+from .alarms import sync_link_timeout_alarms
 from .ingest import ingest_payload
 from .mock_data import make_mock_payload
 
@@ -72,6 +73,7 @@ def receive_health():
 def latest():
     connection = db()
     try:
+        sync_link_timeout_alarms(connection)
         devices = [dict(row) for row in connection.execute("SELECT * FROM device_status ORDER BY point_id")]
         return jsonify(items=latest_records(connection), devices=devices)
     finally: connection.close()
@@ -81,11 +83,13 @@ def latest():
 def dashboard_data():
     connection = db()
     try:
+        sync_link_timeout_alarms(connection)
+        point_id = request.args.get("point_id") or None
         return jsonify(
             stats=operational_stats(connection),
             latest=latest_records(connection),
             alarms=alarm_summary(connection)["items"][:5],
-            history=history_records(connection, "strain", "24h"),
+            history=history_records(connection, "strain", "24h", point_id),
         )
     finally:
         connection.close()
@@ -104,8 +108,21 @@ def history():
 @bp.get("/api/alarms")
 def alarms():
     connection = db()
-    try: return jsonify(alarm_summary(connection, request.args.get("status")))
+    try:
+        sync_link_timeout_alarms(connection)
+        return jsonify(alarm_summary(connection, request.args.get("status")))
     finally: connection.close()
+
+
+@bp.delete("/api/points/<path:point_id>")
+def delete_point_api(point_id):
+    connection = db()
+    try:
+        return jsonify(delete_point(connection, point_id))
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    finally:
+        connection.close()
 
 
 @bp.post("/api/alarms/<int:alarm_id>/handle")

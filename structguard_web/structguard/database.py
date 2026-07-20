@@ -28,6 +28,36 @@ CREATE TABLE IF NOT EXISTS monitor_data (
     received_at TEXT NOT NULL DEFAULT ''
     ,data_status TEXT NOT NULL DEFAULT 'valid'
     ,quality_issues TEXT NOT NULL DEFAULT ''
+    ,seq INTEGER
+    ,msg_type TEXT
+    ,proto_ver TEXT
+    ,boot_id TEXT
+    ,sample_ts INTEGER
+    ,time_valid INTEGER
+    ,ack_req INTEGER
+    ,retry_count INTEGER
+    ,replay INTEGER
+    ,temperature_c REAL
+    ,humidity_pct REAL
+    ,strain_ue REAL
+    ,acc_x_g REAL
+    ,acc_y_g REAL
+    ,acc_z_g REAL
+    ,gyro_x_dps REAL
+    ,gyro_y_dps REAL
+    ,gyro_z_dps REAL
+    ,roll_deg REAL
+    ,pitch_deg REAL
+    ,vib_rms_g REAL
+    ,vib_peak_g REAL
+    ,valid_mask INTEGER
+    ,alarm_level INTEGER
+    ,alarm_code INTEGER
+    ,cat1_csq INTEGER
+    ,rssi_dbm INTEGER
+    ,ip_state INTEGER
+    ,cloud_state INTEGER
+    ,pending_count INTEGER
 );
 CREATE TABLE IF NOT EXISTS monitor_metric_config (
     point_id TEXT NOT NULL,
@@ -143,6 +173,36 @@ def migrate_database(connection) -> None:
         "received_at": "TEXT NOT NULL DEFAULT ''",
         "data_status": "TEXT NOT NULL DEFAULT 'valid'",
         "quality_issues": "TEXT NOT NULL DEFAULT ''",
+        "seq": "INTEGER",
+        "msg_type": "TEXT",
+        "proto_ver": "TEXT",
+        "boot_id": "TEXT",
+        "sample_ts": "INTEGER",
+        "time_valid": "INTEGER",
+        "ack_req": "INTEGER",
+        "retry_count": "INTEGER",
+        "replay": "INTEGER",
+        "temperature_c": "REAL",
+        "humidity_pct": "REAL",
+        "strain_ue": "REAL",
+        "acc_x_g": "REAL",
+        "acc_y_g": "REAL",
+        "acc_z_g": "REAL",
+        "gyro_x_dps": "REAL",
+        "gyro_y_dps": "REAL",
+        "gyro_z_dps": "REAL",
+        "roll_deg": "REAL",
+        "pitch_deg": "REAL",
+        "vib_rms_g": "REAL",
+        "vib_peak_g": "REAL",
+        "valid_mask": "INTEGER",
+        "alarm_level": "INTEGER",
+        "alarm_code": "INTEGER",
+        "cat1_csq": "INTEGER",
+        "rssi_dbm": "INTEGER",
+        "ip_state": "INTEGER",
+        "cloud_state": "INTEGER",
+        "pending_count": "INTEGER",
     }
     with connection:
         for name, definition in additions.items():
@@ -236,7 +296,11 @@ def rebuild_standard_alarm_state(connection):
     return True
 
 
-ALLOWED_HISTORY_FIELDS = {"strain", "displacement", "temperature", "vibration_peak", "risk_level", "ack_ms"}
+ALLOWED_HISTORY_FIELDS = {
+    "strain", "displacement", "temperature", "vibration_peak", "risk_level",
+    "ack_ms", "humidity_pct", "strain_ue", "temperature_c", "vib_rms_g",
+    "vib_peak_g", "roll_deg", "pitch_deg", "cat1_csq", "rssi_dbm",
+}
 RANGE_HOURS = {"1h": 1, "6h": 6, "24h": 24}
 
 
@@ -339,6 +403,18 @@ def update_metric_config(connection, point_id, metric, changes):
             raise LookupError("metric configuration not found")
     return dict(connection.execute("""SELECT * FROM monitor_metric_config
         WHERE point_id=? AND metric=?""", (point_id, metric)).fetchone())
+
+
+def delete_point(connection, point_id):
+    point_id = str(point_id or "").strip()
+    if not point_id:
+        raise ValueError("point_id is required")
+    deleted = {}
+    with connection:
+        for table in ("alarm_event", "monitor_metric_config", "device_status", "monitor_data"):
+            cursor = connection.execute(f"DELETE FROM {table} WHERE point_id=?", (point_id,))
+            deleted[table] = cursor.rowcount
+    return {"point_id": point_id, "deleted": deleted}
 
 
 def operational_stats(connection):

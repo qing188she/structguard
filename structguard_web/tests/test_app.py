@@ -1,5 +1,7 @@
 import pytest
 
+from structguard import create_app
+
 
 @pytest.mark.parametrize("path", ["/", "/realtime", "/history", "/alarms", "/debug"])
 def test_pages_render(client, path):
@@ -7,6 +9,13 @@ def test_pages_render(client, path):
     assert response.status_code == 200
     assert b"StructGuard" in response.data
     assert b"STRUCTURAL INTELLIGENCE" not in response.data
+
+
+def test_default_app_does_not_seed_demo_points(tmp_path):
+    app = create_app({"DATABASE": str(tmp_path / "default.db")})
+    client = app.test_client()
+
+    assert client.get("/api/latest").get_json()["items"] == []
 
 
 def test_receive_latest_history_and_alarms(client):
@@ -79,6 +88,20 @@ def test_dashboard_api_contains_only_operational_aggregates(client):
     assert data["history"][0]["value"] == 121.5
 
 
+def test_dashboard_history_can_be_filtered_by_point(client):
+    client.post("/api/iotda/receive", json={"properties": {
+        "point_id": "P-A", "strain": 101, "cat1_state": 1,
+    }})
+    client.post("/api/iotda/receive", json={"properties": {
+        "point_id": "P-B", "strain": 202, "cat1_state": 1,
+    }})
+
+    data = client.get("/api/dashboard?point_id=P-B").get_json()
+
+    assert [item["point_id"] for item in data["history"]] == ["P-B"]
+    assert [item["value"] for item in data["history"]] == [202]
+
+
 def test_alarm_can_be_handled_without_forcing_recovery(client):
     client.post("/api/iotda/receive", json={"properties": {
         "point_id": "HANDLE-1", "risk_level": 2,
@@ -90,6 +113,50 @@ def test_alarm_can_be_handled_without_forcing_recovery(client):
     item = response.get_json()["item"]
     assert item["handling_status"] == "handled"
     assert item["status"] == "open"
+
+
+def test_latest_syncs_link_timeout_alarm(app, client):
+    client.post("/api/iotda/receive", json={"properties": {
+        "point_id": "TIMEOUT-1",
+        "cat1_state": 1,
+    }})
+    with app.app_context():
+        import sqlite3
+        connection = sqlite3.connect(app.config["DATABASE"])
+        connection.execute("""UPDATE monitor_data SET received_at =
+            datetime('now', '-20 seconds') WHERE point_id='TIMEOUT-1'""")
+        connection.commit()
+        connection.close()
+
+    client.get("/api/latest")
+    alarms = client.get("/api/alarms?status=open").get_json()["items"]
+
+    timeout = [item for item in alarms if item["alarm_type"] == "link_timeout"]
+    assert len(timeout) == 1
+    assert timeout[0]["point_id"] == "TIMEOUT-1"
+    assert timeout[0]["severity"] == "critical"
+    assert timeout[0]["affects_health"] == 0
+
+
+def test_delete_point_removes_related_data_without_touching_other_points(client):
+    for point_id in ("DELETE-ME", "KEEP-ME"):
+        client.post("/api/iotda/receive", json={"properties": {
+            "point_id": point_id, "strain": 190, "risk_level": 2,
+            "cat1_state": 1,
+        }})
+
+    response = client.delete("/api/points/DELETE-ME")
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["point_id"] == "DELETE-ME"
+    assert data["deleted"]["monitor_data"] == 1
+    assert data["deleted"]["device_status"] == 1
+    assert data["deleted"]["alarm_event"] >= 1
+    latest = client.get("/api/latest").get_json()["items"]
+    assert {item["point_id"] for item in latest} == {"KEEP-ME"}
+    alarms = client.get("/api/alarms").get_json()["items"]
+    assert "DELETE-ME" not in {item["point_id"] for item in alarms}
 
 
 def test_metric_configuration_can_be_reviewed_and_updated(client):
@@ -144,10 +211,52 @@ def test_huawei_connectivity_template_with_empty_properties_is_accepted(client):
 
     assert response.status_code == 200
     record = response.get_json()["record"]
-    assert record["point_id"] == "d4922d8a-6c8e-4396-852c-164aefa6638f"
+    assert record["point_id"] == "ABC123456789"
     assert record["strain"] is None
     assert record["recorded_at"] != "string"
     assert client.get("/").status_code == 200
+
+
+def test_structmonitor_payload_is_visible_through_latest_and_alarms(client):
+    payload = {"services": [{
+        "service_id": "StructMonitor",
+        "properties": {
+            "point_id": "SG-LIVE",
+            "sample_ts": 1783600466,
+            "temperature_c": 27.1,
+            "humidity_pct": 69.5,
+            "strain_ue": 151.2,
+            "vib_peak_g": 0.62,
+            "vib_rms_g": 0.2,
+            "alarm_level": 2,
+            "alarm_code": 65,
+            "valid_mask": 63,
+            "cloud_state": 1,
+            "ip_state": 1,
+            "cat1_csq": 23,
+            "rssi_dbm": -71,
+            "pending_count": 2,
+            "msg_type": 2,
+            "boot_id": "boot-live",
+            "seq": 9,
+        },
+    }]}
+
+    response = client.post("/api/iotda/receive", json=payload)
+
+    assert response.status_code == 200
+    record = response.get_json()["record"]
+    assert record["recorded_at"] == "2026-07-09T12:34:26+00:00"
+    assert record["strain"] == 151.2
+    assert record["temperature"] == 27.1
+    assert record["vibration_peak"] == 0.62
+    assert record["risk_level"] == 2
+    latest = client.get("/api/latest").get_json()["items"][0]
+    assert latest["humidity_pct"] == 69.5
+    assert latest["alarm_code"] == 65
+    assert latest["cat1_csq"] == 23
+    alarms = client.get("/api/alarms?status=open").get_json()["items"]
+    assert "alarm_code" in {item["metric"] for item in alarms}
 
 
 def test_iotda_receive_get_returns_endpoint_health(client):

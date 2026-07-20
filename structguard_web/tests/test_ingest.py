@@ -104,6 +104,27 @@ def test_huawei_notification_envelope_maps_metadata_and_time():
     assert normalized["service_id"] == "bridge_monitor"
 
 
+def test_huawei_notification_prefers_node_id_for_display_point_id():
+    payload = {
+        "resource": "device.property",
+        "event": "report",
+        "notify_data": {
+            "header": {
+                "device_id": "6a48ff9ccbb0cf6bb96be0b7_SG-GW-001",
+                "node_id": "SG-GW-001",
+            },
+            "body": {"services": [{
+                "service_id": "StructMonitor",
+                "properties": {"seq": 1024, "strain_ue": 125.4},
+            }]},
+        },
+    }
+
+    parsed = parse_iotda(payload)
+
+    assert parsed["point_id"] == "SG-GW-001"
+
+
 def test_compact_huawei_time_is_canonical_utc_iso():
     parsed = parse_iotda({"properties": {
         "point_id": "P-01", "recorded_at": "20260709T123426Z",
@@ -134,6 +155,80 @@ def test_huawei_test_value_falls_back_to_strain():
     })
 
     assert parsed["strain"] == 56.78
+
+
+def test_structmonitor_model_fields_map_to_core_record_and_metadata():
+    parsed = parse_iotda({"properties": {
+        "point_id": "SG-01",
+        "sample_ts": 1783600466,
+        "temperature_c": 26.5,
+        "humidity_pct": 72.4,
+        "strain_ue": 143.2,
+        "vib_peak_g": 0.56,
+        "vib_rms_g": 0.18,
+        "alarm_level": 2,
+        "pending_count": 4,
+        "cloud_state": 1,
+        "msg_type": "feature",
+        "boot_id": "boot-42",
+        "seq": 7,
+        "time_valid": True,
+        "ack_req": False,
+        "replay": True,
+        "retry_count": 3,
+        "valid_mask": 63,
+        "alarm_code": 0,
+        "cat1_csq": 21,
+        "rssi_dbm": -67,
+        "ip_state": 1,
+        "acc_x_g": 0.01,
+        "gyro_z_dps": 0.2,
+        "roll_deg": 1.4,
+        "pitch_deg": -0.8,
+    }})
+
+    assert parsed["recorded_at"] == "2026-07-09T12:34:26+00:00"
+    assert parsed["temperature"] == 26.5
+    assert parsed["strain"] == 143.2
+    assert parsed["vibration_peak"] == 0.56
+    assert parsed["vibration_rms_10min"] == 0.18
+    assert parsed["risk_level"] == 2
+    assert parsed["cache_len"] == 4
+    assert parsed["cat1_state"] == 1
+    assert parsed["humidity_pct"] == 72.4
+    assert parsed["msg_type"] == "feature"
+    assert parsed["boot_id"] == "boot-42"
+    assert parsed["seq"] == 7
+    assert parsed["time_valid"] == 1
+    assert parsed["ack_req"] == 0
+    assert parsed["replay"] == 1
+    assert parsed["retry_count"] == 3
+    assert parsed["valid_mask"] == 63
+    assert parsed["cat1_csq"] == 21
+    assert parsed["rssi_dbm"] == -67
+    assert parsed["ip_state"] == 1
+    assert parsed["acc_x_g"] == 0.01
+    assert parsed["gyro_z_dps"] == 0.2
+    assert parsed["roll_deg"] == 1.4
+    assert parsed["pitch_deg"] == -0.8
+
+
+def test_huawei_notification_uses_cloud_event_time_ahead_of_stale_sample_ts():
+    parsed = parse_iotda({
+        "resource": "device.property",
+        "event": "report",
+        "event_time": "20260720T054807Z",
+        "notify_data": {
+            "header": {"node_id": "SG-GW-001"},
+            "body": {"services": [{
+                "service_id": "StructMonitor",
+                "event_time": "20260720T054807Z",
+                "properties": {"sample_ts": 1784454000, "time_valid": True},
+            }]},
+        },
+    })
+
+    assert parsed["recorded_at"] == "2026-07-20T05:48:07+00:00"
 
 
 def test_request_id_is_idempotent(tmp_path):

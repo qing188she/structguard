@@ -1,6 +1,9 @@
 """Three-level threshold classification and stateful alarm lifecycle."""
 
 from collections.abc import Mapping
+from datetime import datetime, timezone
+
+from .time_utils import canonical_timestamp
 
 
 LEVEL_SEVERITY = {1: "notice", 2: "warning", 3: "critical"}
@@ -9,6 +12,17 @@ SYSTEM_RULES = {
     "cache_len": (lambda value: 1 if value > 0 else 0, "cache", "设备存在本地缓存"),
     "cat1_state": (lambda value: 3 if value == 0 else 0, "offline", "Cat.1 通信链路离线"),
 }
+ALARM_CODE_BITS = {
+    0: "应变超过阈值",
+    1: "倾角超过阈值",
+    2: "振动超过阈值",
+    3: "温湿度异常",
+    4: "传感器故障",
+    5: "下位机通信异常",
+    6: "Cat.1 网络异常",
+    7: "电源异常",
+}
+LINK_TIMEOUT_SECONDS = 10
 
 
 def classify_threshold(value, config: Mapping, metric=None) -> int:
@@ -100,6 +114,14 @@ def process_sample_alarms(connection, monitor_id, record):
             events.append({"metric": metric, "alarm_type": alarm_type, "value": value,
                 "level": classifier(value), "category": "system_operation",
                 "evaluation_scope": "system", "affects_health": 0, "message": message})
+    alarm_code = record.get("alarm_code")
+    if alarm_code is not None:
+        active_bits = [label for bit, label in ALARM_CODE_BITS.items() if alarm_code & (1 << bit)]
+        level = 3 if alarm_code & 0b11110000 else (2 if active_bits else 0)
+        events.append({"metric": "alarm_code", "alarm_type": "device_alarm_code",
+            "value": alarm_code, "level": level, "category": "device_alarm",
+            "evaluation_scope": "system", "affects_health": 1 if active_bits else 0,
+            "message": "设备告警位图：" + "、".join(active_bits) if active_bits else "设备告警位图恢复正常"})
     issue_count = len([item for item in record.get("quality_issues", "").split(",") if item])
     events.append({"metric": "data_quality", "alarm_type": "data_quality",
         "value": issue_count, "level": 1 if record.get("data_status") == "invalid" else 0,
@@ -110,6 +132,52 @@ def process_sample_alarms(connection, monitor_id, record):
         updated = _advance(connection, monitor_id, record, event)
         if updated and updated["status"] == "open":
             current.append(updated)
+    return current
+
+
+def _parse_utc(value):
+    normalized = canonical_timestamp(value)
+    if not normalized:
+        return None
+    return datetime.fromisoformat(normalized)
+
+
+def sync_link_timeout_alarms(connection, records=None, now=None, timeout_seconds=LINK_TIMEOUT_SECONDS):
+    now = now or datetime.now(timezone.utc)
+    current = []
+    if records is None:
+        records = connection.execute("""
+            SELECT m.* FROM monitor_data m
+            WHERE m.id = (
+              SELECT candidate.id FROM monitor_data candidate
+              WHERE candidate.point_id = m.point_id
+              ORDER BY julianday(candidate.recorded_at) IS NULL,
+                       julianday(candidate.recorded_at) DESC, candidate.id DESC
+              LIMIT 1
+            )
+            ORDER BY m.point_id
+        """).fetchall()
+    with connection:
+        for row in records:
+            record = dict(row)
+            received_at = _parse_utc(record.get("received_at"))
+            age_seconds = timeout_seconds + 1 if received_at is None else (
+                now - received_at
+            ).total_seconds()
+            event = {
+                "metric": "received_at",
+                "alarm_type": "link_timeout",
+                "value": max(0, age_seconds),
+                "level": 3 if age_seconds > timeout_seconds else 0,
+                "category": "system_operation",
+                "evaluation_scope": "system",
+                "affects_health": 0,
+                "message": f"{timeout_seconds}秒内未收到测点新数据",
+            }
+            alarm_record = {"point_id": record["point_id"], "recorded_at": now.isoformat()}
+            updated = _advance(connection, record["id"], alarm_record, event)
+            if updated and updated["status"] == "open":
+                current.append(updated)
     return current
 
 

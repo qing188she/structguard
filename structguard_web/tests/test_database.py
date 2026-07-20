@@ -89,6 +89,95 @@ def test_latest_records_uses_sampling_time_not_arrival_id(tmp_path):
     assert latest_records(connection)[0]["strain"] == 200
 
 
+def test_split_structmonitor_packets_are_merged_for_latest_record(tmp_path):
+    connection = database(tmp_path)
+    header = {
+        "device_id": "6a48ff9ccbb0cf6bb96be0b7_SG-GW-001",
+        "node_id": "SG-GW-001",
+    }
+    ingest_payload(connection, {
+        "resource": "device.property",
+        "event": "report",
+        "event_time": "20260720T052531Z",
+        "notify_data": {"header": header, "body": {"services": [{
+            "service_id": "StructMonitor",
+            "properties": {"seq": 1024, "strain_ue": 125.4},
+            "event_time": "20260720T052531Z",
+        }]}},
+    })
+    ingest_payload(connection, {
+        "resource": "device.property",
+        "event": "report",
+        "event_time": "20260720T052550Z",
+        "notify_data": {"header": header, "body": {"services": [{
+            "service_id": "StructMonitor",
+            "properties": {
+                "proto_ver": "1.0", "msg_type": 0, "boot_id": "7F3A91C2",
+                "seq": 1024, "sample_ts": 1784452800, "time_valid": True,
+                "ack_req": True, "retry_count": 0, "replay": False,
+                "temperature_c": 26.8, "humidity_pct": 58.2,
+            },
+            "event_time": "20260720T052550Z",
+        }]}},
+    })
+
+    latest = latest_records(connection)[0]
+
+    assert latest["point_id"] == "SG-GW-001"
+    assert latest["strain"] == 125.4
+    assert latest["temperature"] == 26.8
+    assert latest["humidity_pct"] == 58.2
+    assert latest["msg_type"] == "0"
+    assert latest["seq"] == 1024
+
+
+def test_split_structmonitor_packets_merge_by_sample_time_when_seq_differs(tmp_path):
+    connection = database(tmp_path)
+    header = {"node_id": "SG-GW-001"}
+    base = {
+        "resource": "device.property",
+        "event": "report",
+        "notify_data": {"header": header, "body": {"services": []}},
+    }
+    first = {
+        **base,
+        "event_time": "20260720T054801Z",
+        "notify_data": {"header": header, "body": {"services": [{
+            "service_id": "StructMonitor",
+            "event_time": "20260720T054801Z",
+            "properties": {
+                "boot_id": "7F3A91C2", "seq": 2000, "sample_ts": 1784454000,
+                "strain_ue": 118.6, "temperature_c": 26.4, "humidity_pct": 56.8,
+            },
+        }]}},
+    }
+    second = {
+        **base,
+        "event_time": "20260720T054807Z",
+        "notify_data": {"header": header, "body": {"services": [{
+            "service_id": "StructMonitor",
+            "event_time": "20260720T054807Z",
+            "properties": {
+                "boot_id": "7F3A91C2", "seq": 2001, "sample_ts": 1784454000,
+                "roll_deg": -0.62, "pitch_deg": 0.47, "vib_rms_g": 0.011,
+                "vib_peak_g": 0.034, "valid_mask": 31, "alarm_level": 0,
+                "alarm_code": 0,
+            },
+        }]}},
+    }
+
+    ingest_payload(connection, first)
+    ingest_payload(connection, second)
+    latest = latest_records(connection)[0]
+
+    assert latest["recorded_at"] == "2026-07-20T05:48:07+00:00"
+    assert latest["strain"] == 118.6
+    assert latest["temperature"] == 26.4
+    assert latest["humidity_pct"] == 56.8
+    assert latest["roll_deg"] == -0.62
+    assert latest["vibration_peak"] == 0.034
+
+
 def test_history_orders_timezone_offsets_by_actual_instant(tmp_path):
     connection = database(tmp_path)
     now = datetime.now(timezone.utc)
@@ -196,6 +285,22 @@ def test_schema_supports_metric_configuration_and_quality(tmp_path):
         "level1_upper", "level2_upper", "level3_upper",
         "config_status", "inspection_advice",
     } <= config_columns
+
+
+def test_schema_supports_structmonitor_model_columns(tmp_path):
+    connection = database(tmp_path)
+    monitor_columns = {
+        row[1] for row in connection.execute("PRAGMA table_info(monitor_data)")
+    }
+
+    assert {
+        "seq", "msg_type", "proto_ver", "boot_id", "sample_ts", "time_valid",
+        "ack_req", "retry_count", "replay", "temperature_c", "humidity_pct",
+        "strain_ue", "acc_x_g", "acc_y_g", "acc_z_g", "gyro_x_dps",
+        "gyro_y_dps", "gyro_z_dps", "roll_deg", "pitch_deg", "vib_rms_g",
+        "vib_peak_g", "valid_mask", "alarm_level", "alarm_code", "cat1_csq",
+        "rssi_dbm", "ip_state", "cloud_state", "pending_count",
+    } <= monitor_columns
 
 
 def test_standard_alarm_rebuild_is_idempotent(tmp_path):

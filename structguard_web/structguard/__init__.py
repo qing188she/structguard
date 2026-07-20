@@ -14,7 +14,7 @@ def create_app(test_config=None):
     app = Flask(__name__, template_folder=base / "templates", static_folder=base / "static")
     app.config.from_mapping(
         DATABASE=str(base / "structguard.db"),
-        SEED_DATABASE=True,
+        SEED_DATABASE=os.getenv("STRUCTGUARD_SEED_DATABASE") == "1",
         TEMPLATES_AUTO_RELOAD=True,
         SEND_FILE_MAX_AGE_DEFAULT=0,
         INGEST_API_KEY=os.getenv("STRUCTGUARD_INGEST_API_KEY", ""),

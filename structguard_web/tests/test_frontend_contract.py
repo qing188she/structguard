@@ -14,9 +14,79 @@ def test_all_live_pages_use_five_second_guarded_polling():
     assert "inFlight" in sources
 
 
+def test_realtime_page_renders_structmonitor_model_fields():
+    realtime = (STATIC_JS / "realtime.js").read_text(encoding="utf-8")
+    for expected in (
+        "humidity_pct", "cat1_csq", "rssi_dbm", "alarm_code",
+        "valid_mask", "roll_deg", "pitch_deg", "msg_type",
+    ):
+        assert expected in realtime
+    for label in ("湿度", "信号", "告警码", "有效位", "姿态", "消息"):
+        assert label in realtime
+
+
+def test_realtime_page_has_three_symbolic_reserved_points():
+    realtime = (STATIC_JS / "realtime.js").read_text(encoding="utf-8")
+    for point_id in ("SG-RESERVED-01", "SG-RESERVED-02", "SG-RESERVED-03"):
+        assert point_id in realtime
+    assert "待接入" in realtime
+
+
+def test_realtime_link_state_times_out_after_ten_seconds():
+    realtime = (STATIC_JS / "realtime.js").read_text(encoding="utf-8")
+
+    assert "LINK_OFFLINE_AFTER_MS = 10 * 1000" in realtime
+    assert "if (!recentlyReceived(item.received_at))" in realtime
+    assert "data.items.filter(item => linkState(item, devices[item.point_id]).className === 'normal').length" in realtime
+    assert "10 * 60 * 1000" not in realtime
+
+
+def test_realtime_page_can_delete_points_with_second_confirmation():
+    realtime_template = (TEMPLATES / "realtime.html").read_text(encoding="utf-8")
+    realtime_js = (STATIC_JS / "realtime.js").read_text(encoding="utf-8")
+
+    assert "data-delete-dialog" in realtime_template
+    assert "二次确认" in realtime_template
+    assert "data-delete-point" in realtime_js
+    assert "DELETE" in realtime_js
+    assert "/api/points/" in realtime_js
+    assert "encodeURIComponent" in realtime_js
+    assert "item.placeholder" in realtime_js
+
+
 def test_dashboard_uses_aggregate_endpoint():
     charts = (STATIC_JS / "charts.js").read_text(encoding="utf-8")
     assert "/api/dashboard" in charts
+
+
+def test_dashboard_and_history_support_point_selectors():
+    dashboard = (TEMPLATES / "dashboard.html").read_text(encoding="utf-8")
+    history = (TEMPLATES / "history.html").read_text(encoding="utf-8")
+    charts = (STATIC_JS / "charts.js").read_text(encoding="utf-8")
+
+    assert "data-dashboard-point" in dashboard
+    assert "data-history-point" in history
+    assert "params.set('point_id'" in charts
+    assert "populatePointSelect" in charts
+
+
+def test_dashboard_selector_uses_url_search_params_and_clears_chart_before_filtering():
+    charts = (STATIC_JS / "charts.js").read_text(encoding="utf-8")
+
+    assert "URLSearchParams" in charts
+    assert "dashboardParams" in charts
+    assert "dashboardTrendParams" in charts
+    assert "chart.clear()" in charts
+
+
+def test_realtime_page_does_not_offer_mock_push():
+    realtime_template = (TEMPLATES / "realtime.html").read_text(encoding="utf-8")
+    realtime_js = (STATIC_JS / "realtime.js").read_text(encoding="utf-8")
+
+    assert "模拟上报" not in realtime_template
+    assert "data-mock" not in realtime_template
+    assert "/api/mock/push" not in realtime_js
+    assert "data-mock" not in realtime_js
 
 
 def test_dashboard_contains_only_operational_summary_hooks():

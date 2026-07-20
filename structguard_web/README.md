@@ -6,6 +6,7 @@
 
 - [项目说明与交接手册](docs/PROJECT_HANDOVER_MANUAL.md)
 - [使用与华为云 IoTDA 对接手册](docs/USER_AND_IOTDA_GUIDE.md)
+- [网页侧架构与技术说明](docs/WEB_PLATFORM_ARCHITECTURE.md)
 
 ## 安装与启动
 
