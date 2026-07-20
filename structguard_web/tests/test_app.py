@@ -124,7 +124,7 @@ def test_latest_syncs_link_timeout_alarm(app, client):
         import sqlite3
         connection = sqlite3.connect(app.config["DATABASE"])
         connection.execute("""UPDATE monitor_data SET received_at =
-            datetime('now', '-20 seconds') WHERE point_id='TIMEOUT-1'""")
+            datetime('now', '-40 seconds') WHERE point_id='TIMEOUT-1'""")
         connection.commit()
         connection.close()
 
@@ -134,7 +134,8 @@ def test_latest_syncs_link_timeout_alarm(app, client):
     timeout = [item for item in alarms if item["alarm_type"] == "link_timeout"]
     assert len(timeout) == 1
     assert timeout[0]["point_id"] == "TIMEOUT-1"
-    assert timeout[0]["severity"] == "critical"
+    assert timeout[0]["severity"] == "warning"
+    assert timeout[0]["message"] == "30秒内未收到测点新数据"
     assert timeout[0]["affects_health"] == 0
 
 

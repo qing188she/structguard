@@ -22,7 +22,7 @@ ALARM_CODE_BITS = {
     6: "Cat.1 网络异常",
     7: "电源异常",
 }
-LINK_TIMEOUT_SECONDS = 10
+LINK_TIMEOUT_SECONDS = 30
 
 
 def classify_threshold(value, config: Mapping, metric=None) -> int:
@@ -168,7 +168,7 @@ def sync_link_timeout_alarms(connection, records=None, now=None, timeout_seconds
                 "metric": "received_at",
                 "alarm_type": "link_timeout",
                 "value": max(0, age_seconds),
-                "level": 3 if age_seconds > timeout_seconds else 0,
+                "level": 2 if age_seconds > timeout_seconds else 0,
                 "category": "system_operation",
                 "evaluation_scope": "system",
                 "affects_health": 0,

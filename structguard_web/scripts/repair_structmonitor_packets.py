@@ -1,6 +1,7 @@
 """Repair existing StructMonitor rows after split-packet ingestion changes."""
 
 import json
+import shutil
 import sqlite3
 import sys
 from datetime import datetime
@@ -24,11 +25,15 @@ def backup_database(db_path: Path) -> Path:
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     backup_path = backup_dir / f"{db_path.stem}-before-packet-repair-{stamp}.db"
     source = sqlite3.connect(db_path)
-    target = sqlite3.connect(backup_path)
     try:
-        source.backup(target)
+        target = sqlite3.connect(backup_path)
+        try:
+            source.backup(target)
+        finally:
+            target.close()
+    except sqlite3.OperationalError:
+        shutil.copy2(db_path, backup_path)
     finally:
-        target.close()
         source.close()
     return backup_path
 
@@ -104,10 +109,18 @@ def repair_database(db_path: Path) -> dict:
                 if len(group_rows) > 1:
                     kept.append(coalesce_group(connection, group_rows))
 
-            latest = connection.execute("""SELECT * FROM monitor_data
-                ORDER BY julianday(recorded_at) DESC, id DESC LIMIT 1""").fetchone()
-            if latest:
-                connection.execute("DELETE FROM device_status")
+            connection.execute("DELETE FROM device_status")
+            latest_rows = connection.execute("""SELECT m.* FROM monitor_data m
+                WHERE m.id = (
+                  SELECT candidate.id FROM monitor_data candidate
+                  WHERE candidate.point_id = m.point_id
+                  ORDER BY julianday(candidate.received_at) IS NULL,
+                           julianday(candidate.received_at) DESC,
+                           julianday(candidate.recorded_at) DESC, candidate.id DESC
+                  LIMIT 1
+                )
+                ORDER BY m.point_id""").fetchall()
+            for latest in latest_rows:
                 connection.execute(
                     """INSERT INTO device_status(point_id, cat1_state, ack_ms, cache_len, last_seen)
                     VALUES (?, ?, ?, ?, ?)""",
@@ -124,7 +137,7 @@ def repair_database(db_path: Path) -> dict:
             "rows": connection.execute("SELECT COUNT(*) FROM monitor_data").fetchone()[0],
             "latest": dict(connection.execute("""SELECT id, point_id, recorded_at, received_at,
                 seq, strain, temperature_c, humidity_pct, vib_peak_g, roll_deg
-                FROM monitor_data ORDER BY julianday(recorded_at) DESC, id DESC LIMIT 1""").fetchone()),
+                FROM monitor_data ORDER BY julianday(received_at) DESC, id DESC LIMIT 1""").fetchone()),
         }
     finally:
         connection.close()

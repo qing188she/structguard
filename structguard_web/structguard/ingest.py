@@ -266,7 +266,7 @@ def ingest_payload(connection, payload: dict, source="adapter") -> dict:
             WHERE julianday(device_status.last_seen) IS NULL
                OR julianday(excluded.last_seen) >= julianday(device_status.last_seen)""",
             (record["point_id"], record["cat1_state"], record["ack_ms"],
-             record["cache_len"], record["recorded_at"]),
+             record["cache_len"], received_at),
         )
     saved = {"id": record_id, **record, "source": source, "request_id": request_id,
              "service_id": service_id, "received_at": received_at}

@@ -314,7 +314,8 @@ def latest_records(connection):
         WHERE m.id = (
           SELECT candidate.id FROM monitor_data candidate
           WHERE candidate.point_id = m.point_id
-          ORDER BY julianday(candidate.recorded_at) IS NULL,
+          ORDER BY julianday(candidate.received_at) IS NULL,
+                   julianday(candidate.received_at) DESC,
                    julianday(candidate.recorded_at) DESC, candidate.id DESC
           LIMIT 1
         )

@@ -251,7 +251,7 @@ def test_request_id_is_idempotent(tmp_path):
     assert tuple(row) == ("iotda", "same-message")
 
 
-def test_late_sample_does_not_roll_back_device_status(tmp_path):
+def test_later_arrival_updates_device_status_even_when_sample_time_is_old(tmp_path):
     db_path = tmp_path / "late.db"
     init_database(db_path)
     connection = sqlite3.connect(db_path)
@@ -269,9 +269,8 @@ def test_late_sample_does_not_roll_back_device_status(tmp_path):
         "SELECT * FROM device_status WHERE point_id='LATE-01'"
     ).fetchone()
 
-    assert (device["cat1_state"], device["ack_ms"], device["last_seen"]) == (
-        1, 100, "2026-07-17T08:00:00+00:00",
-    )
+    assert (device["cat1_state"], device["ack_ms"]) == (0, 900)
+    assert device["last_seen"] != "2026-07-17T07:00:00+00:00"
 
 
 def test_invalid_numeric_input_is_flagged_and_not_saved_as_nan(tmp_path):

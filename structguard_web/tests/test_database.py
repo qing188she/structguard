@@ -75,18 +75,19 @@ def test_queries_and_operational_stats_are_database_backed(tmp_path):
     assert stats["open_alarms"] == 2
 
 
-def test_latest_records_uses_sampling_time_not_arrival_id(tmp_path):
+def test_latest_records_uses_arrival_time_for_realtime_state(tmp_path):
     connection = database(tmp_path)
-    ingest_payload(connection, {"properties": {
-        "point_id": "ORDER-01", "recorded_at": "2026-07-17T08:00:00Z",
-        "strain": 200,
-    }})
-    ingest_payload(connection, {"properties": {
-        "point_id": "ORDER-01", "recorded_at": "2026-07-17T07:00:00Z",
-        "strain": 100,
-    }})
+    with connection:
+        connection.execute("""INSERT INTO monitor_data
+            (point_id, recorded_at, received_at, strain, raw_json)
+            VALUES ('ORDER-01', '2026-07-17T08:00:00+00:00',
+                    '2026-07-20T08:00:00+00:00', 200, '{}')""")
+        connection.execute("""INSERT INTO monitor_data
+            (point_id, recorded_at, received_at, strain, raw_json)
+            VALUES ('ORDER-01', '2026-07-17T07:00:00+00:00',
+                    '2026-07-20T08:01:00+00:00', 100, '{}')""")
 
-    assert latest_records(connection)[0]["strain"] == 200
+    assert latest_records(connection)[0]["strain"] == 100
 
 
 def test_split_structmonitor_packets_are_merged_for_latest_record(tmp_path):
@@ -176,6 +177,60 @@ def test_split_structmonitor_packets_merge_by_sample_time_when_seq_differs(tmp_p
     assert latest["humidity_pct"] == 56.8
     assert latest["roll_deg"] == -0.62
     assert latest["vibration_peak"] == 0.034
+
+
+def test_three_split_structmonitor_packets_merge_into_latest_arrival(tmp_path):
+    connection = database(tmp_path)
+    header = {"node_id": "SG-GW-001"}
+    base = {
+        "resource": "device.property",
+        "event": "report",
+        "notify_data": {"header": header, "body": {"services": []}},
+    }
+    packets = [
+        {
+            "event_time": "20260720T074646Z",
+            "properties": {
+                "boot_id": "7F3A91C2", "seq": 3003, "sample_ts": 1784455060,
+                "strain_ue": 187.5, "temperature_c": 26.7, "humidity_pct": 57.9,
+            },
+        },
+        {
+            "event_time": "20260720T074653Z",
+            "properties": {
+                "boot_id": "7F3A91C2", "seq": 3004, "sample_ts": 1784455060,
+                "roll_deg": -1.36, "pitch_deg": 0.94, "vib_peak_g": 0.079,
+                "alarm_level": 1, "alarm_code": 1,
+            },
+        },
+        {
+            "event_time": "20260720T074700Z",
+            "properties": {
+                "proto_ver": "1.0", "msg_type": 1, "boot_id": "7F3A91C2",
+                "seq": 3005, "sample_ts": 1784455060, "cat1_csq": 24,
+                "rssi_dbm": -65, "ip_state": 1, "cloud_state": 1,
+            },
+        },
+    ]
+    for packet in packets:
+        ingest_payload(connection, {
+            **base,
+            "event_time": packet["event_time"],
+            "notify_data": {"header": header, "body": {"services": [{
+                "service_id": "StructMonitor",
+                "event_time": packet["event_time"],
+                "properties": packet["properties"],
+            }]}}},
+        )
+
+    latest = latest_records(connection)[0]
+
+    assert latest["seq"] == 3005
+    assert latest["strain"] == 187.5
+    assert latest["temperature"] == 26.7
+    assert latest["roll_deg"] == -1.36
+    assert latest["alarm_code"] == 1
+    assert latest["cloud_state"] == 1
 
 
 def test_history_orders_timezone_offsets_by_actual_instant(tmp_path):

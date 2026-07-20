@@ -26,7 +26,7 @@ const stateLabel = (value, labels) => (
   value == null ? '-' : (labels[value] || `${value}`)
 );
 
-const LINK_OFFLINE_AFTER_MS = 10 * 1000;
+const LINK_OFFLINE_AFTER_MS = 30 * 1000;
 
 const recentlyReceived = (value) => {
   const date = new Date(value);
@@ -164,7 +164,7 @@ async function refreshRealtime() {
       : '<p class="empty">暂无实时测点</p>';
     const online = data.items.filter(item => linkState(item, devices[item.point_id]).className === 'normal').length;
     const alarming = data.items.filter(x => x.risk_level || x.alarm_code).length;
-    document.querySelector('[data-live-metrics]').innerHTML = `<article><span>活动测点</span><strong>${data.items.length}</strong><small>最近有效设备</small></article><article><span>链路在线</span><strong>${online}</strong><small>10秒内收到新数据</small></article><article><span>风险测点</span><strong class="risk">${alarming}</strong><small>风险等级或告警码非零</small></article><article><span>刷新周期</span><strong>5</strong><small>秒</small></article>`;
+    document.querySelector('[data-live-metrics]').innerHTML = `<article><span>活动测点</span><strong>${data.items.length}</strong><small>最近有效设备</small></article><article><span>链路在线</span><strong>${online}</strong><small>30秒内收到新数据</small></article><article><span>风险测点</span><strong class="risk">${alarming}</strong><small>风险等级或告警码非零</small></article><article><span>刷新周期</span><strong>5</strong><small>秒</small></article>`;
     state.textContent = '更新于 ' + new Date().toLocaleTimeString();
   } catch (error) {
     state.textContent = '刷新失败：' + error.message;

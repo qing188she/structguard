@@ -32,13 +32,14 @@ def test_realtime_page_has_three_symbolic_reserved_points():
     assert "待接入" in realtime
 
 
-def test_realtime_link_state_times_out_after_ten_seconds():
+def test_realtime_link_state_times_out_after_thirty_seconds():
     realtime = (STATIC_JS / "realtime.js").read_text(encoding="utf-8")
 
-    assert "LINK_OFFLINE_AFTER_MS = 10 * 1000" in realtime
+    assert "LINK_OFFLINE_AFTER_MS = 30 * 1000" in realtime
     assert "if (!recentlyReceived(item.received_at))" in realtime
     assert "data.items.filter(item => linkState(item, devices[item.point_id]).className === 'normal').length" in realtime
-    assert "10 * 60 * 1000" not in realtime
+    assert "30 * 60 * 1000" not in realtime
+    assert "30秒内收到新数据" in realtime
 
 
 def test_realtime_page_can_delete_points_with_second_confirmation():
